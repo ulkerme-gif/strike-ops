@@ -7,15 +7,22 @@ import { buildViewmodel } from './models.js';
 import { fireBullet, knifeAttack, shotDir } from './weapons.js';
 import { flashTexture } from './textures.js';
 
+// Sağ elin (kabzanın) kamera uzayındaki konumu
 const VM_BASE = {
-  rifle: [0.15, -0.165, -0.36],
-  awp: [0.17, -0.185, -0.42],
-  smg: [0.14, -0.15, -0.36],
-  pistol: [0.12, -0.13, -0.42],
-  knife: [0.15, -0.13, -0.36],
-  grenade: [0.14, -0.14, -0.38],
-  c4: [0.02, -0.2, -0.42],
+  rifle: [0.155, -0.205, -0.3],
+  awp: [0.15, -0.195, -0.32],
+  smg: [0.14, -0.18, -0.34],
+  pistol: [0.115, -0.15, -0.38],
+  knife: [0.16, -0.19, -0.41],
+  grenade: [0.13, -0.15, -0.34],
+  c4: [0.0, -0.2, -0.4],
 };
+// görünüm modelinin dönüşü (x: aşağı bakış, y: namluyu merkeze çevir, z: yatırma)
+const VM_ROT = {
+  rifle: [0.0, 0.06, -0.04], awp: [0.0, 0.05, -0.03], smg: [0.0, 0.07, -0.04],
+  pistol: [0.02, 0.08, 0.0], knife: [0.1, 0.3, -0.45], grenade: [0.1, 0.1, 0], c4: [0.15, 0, 0],
+};
+export { VM_BASE, VM_ROT };
 const vmKind = id => ({ ak47: 'rifle', m4a1: 'rifle', awp: 'awp', mp9: 'smg', glock: 'pistol', usp: 'pistol', deagle: 'pistol', knife: 'knife', he: 'grenade', flash: 'grenade', smoke: 'grenade', c4: 'c4' }[id] || 'pistol');
 
 const BASE_FOV = 74;
@@ -147,14 +154,14 @@ export class Player extends Character {
     const stepped = moveBody(G.world.boxes, this, dt);
     if (stepped) this.stepSmooth -= stepped;
     this.stepSmooth *= Math.exp(-dt * 14);
-    if (this.onGround && !this.wasOnGround && vyBefore < -4) { this.land = Math.min(1, -vyBefore / 10); G.audio.jumpLand(0.25); G.soundEvent(this.pos, 'step', this.team, 12); }
+    if (this.onGround && !this.wasOnGround && vyBefore < -4) { this.land = Math.min(1, -vyBefore / 10); G.audio.jumpLand(0.25); G.soundEvent(this.pos, 'step', this.team, 10); }
     this.wasOnGround = this.onGround;
 
     // ayak sesleri
     const hs = Math.hypot(this.vel.x, this.vel.z);
     if (this.onGround && hs > this.def().speed * 0.6 && !inp.walk && this.crouch < 0.5) {
       this.stepDist += hs * dt;
-      if (this.stepDist > 2.1) { this.stepDist = 0; G.audio.step(null, 0.12); G.soundEvent(this.pos, 'step', this.team, 16); }
+      if (this.stepDist > 2.1) { this.stepDist = 0; G.audio.step(null, 0.12); G.soundEvent(this.pos, 'step', this.team, 11); }
     }
 
     // --- bomba kur / imha et ---
@@ -361,7 +368,8 @@ export class Player extends Character {
     let x = base[0] + Math.sin(this.bob) * 0.009 * bobK + this.swayX;
     let y = base[1] - Math.abs(Math.cos(this.bob)) * 0.01 * bobK + this.swayY - this.land * 0.03;
     let z = base[2] + this.kick * (kind === 'pistol' ? 0.03 : 0.04);
-    let rx = this.kick * (kind === 'pistol' || kind === 'awp' ? 0.12 : 0.04), ry = 0.035, rz = 0;
+    const vr = VM_ROT[kind];
+    let rx = vr[0] + this.kick * (kind === 'pistol' || kind === 'awp' ? 0.12 : 0.04), ry = vr[1], rz = vr[2];
     if (this.reloadT > 0) {
       const t = 1 - this.reloadT / (this.reloadTotal || 1);
       const dip = Math.sin(Math.min(1, t) * Math.PI);

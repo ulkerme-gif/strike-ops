@@ -64,53 +64,64 @@ export class Bot extends Character {
   }
 
   onHurt(dmg, attacker) {
-    if (attacker && attacker !== this && attacker.team !== this.team) {
+    // Vurulunca sadece o yöne döner; düşmanı GÖRMEDEN hedef almaz (insan gibi)
+    if (attacker && attacker !== this && attacker.team !== this.team && !this.visible) {
       this.alertPos = attacker.pos.clone();
-      this.alertUntil = this.G.time + 2.5;
-      if (!this.visible) { this.target = attacker; this.lastSeenPos.copy(attacker.pos); this.lastSeenAt = this.G.time - 0.5; }
+      this.alertUntil = this.G.time + 2.0;
     }
     if (this.action === 'plant') this.G.game.cancelAction(this);
   }
 
   // ---------- algılama ----------
+  // Kaç vücut noktası görünüyor (0-3): kafa, göğüs, bel. Görüş alanı dışındaysa 0.
   canSee(e, eye) {
     const head = e.eyePos(tB);
     const dx = head.x - eye.x, dz = head.z - eye.z;
     const d = Math.hypot(dx, dz);
-    if (d > 85) return false;
-    const tracking = e === this.target && this.G.time - this.lastSeenAt < 1.2;
-    if (!tracking && d > 2.5) {
-      const a = Math.abs(angDiff(yawTo(dx, dz), this.yaw));
-      if (a > 62 * D2R) return false;
-    }
-    const boxes = this.G.world.boxes;
-    let vis = lineClear(boxes, eye, head);
-    if (!vis) {
-      tC.set(e.pos.x, e.pos.y + 1.1 * (1 - 0.3 * e.crouch), e.pos.z);
-      vis = lineClear(boxes, eye, tC);
-      if (vis && this.G.grenades.smokeBlocks(eye, tC)) vis = false;
-    } else if (this.G.grenades.smokeBlocks(eye, head)) vis = false;
-    return vis;
+    this.seeAng = 0;
+    if (d > 85) return 0;
+    const ang = Math.abs(angDiff(yawTo(dx, dz), this.yaw));
+    const tracking = e === this.target && this.G.time - this.lastSeenAt < 0.8;
+    if (d > 2.0 && ang > (tracking ? 80 : 60) * D2R) return 0;
+    this.seeAng = ang;
+    const boxes = this.G.world.boxes, sm = this.G.grenades;
+    const k = 1 - 0.3 * e.crouch;
+    let n = 0;
+    if (lineClear(boxes, eye, head) && !sm.smokeBlocks(eye, head)) n++;
+    tC.set(e.pos.x, e.pos.y + 1.25 * k, e.pos.z);
+    if (lineClear(boxes, eye, tC) && !sm.smokeBlocks(eye, tC)) n++;
+    tC.set(e.pos.x, e.pos.y + 0.8 * k, e.pos.z);
+    if (lineClear(boxes, eye, tC) && !sm.smokeBlocks(eye, tC)) n++;
+    return n;
   }
 
   perceive() {
     const G = this.G;
     const eye = this.eyePos(tA);
-    let best = null, bestD = 1e9;
+    let best = null, bestD = 1e9, bestAng = 0, bestRealD = 0;
     if (this.blind < 0.6) {
       for (const e of G.game.chars) {
         if (!e.alive || e.team === this.team) continue;
-        if (!this.canSee(e, eye)) continue;
-        let d = e.pos.distanceTo(this.pos);
+        const n = this.canSee(e, eye);
+        const realD = e.pos.distanceTo(this.pos);
+        const tracking = e === this.target && G.time - this.lastSeenAt < 0.8;
+        // uzaktan sadece kafanın ucu görünüyorsa fark etmez
+        if (n < (tracking || realD < 10 ? 1 : 2)) continue;
+        let d = realD;
         if (e === this.target) d *= 0.7; // mevcut hedefe sadık kal
-        if (d < bestD) { best = e; bestD = d; }
+        if (d < bestD) { best = e; bestD = d; bestAng = this.seeAng; bestRealD = realD; }
       }
     }
     if (best) {
-      const fresh = best !== this.target || G.time - this.lastSeenAt > 0.8;
-      if (fresh) {
-        this.reactLeft = this.diff.reaction * (0.75 + Math.random() * 0.6) * (this.blind > 0 ? 2 : 1);
-        const e = this.diff.aimError * D2R * (0.6 + Math.random() * 0.9);
+      const since = G.time - this.lastSeenAt;
+      const same = best === this.target;
+      if (!same || since > 0.35) {
+        // tepki süresi: göz ucundan ve uzaktan görülen düşmana daha geç tepki
+        const angF = 1 + Math.min(1, bestAng / (60 * D2R)) * 0.7;
+        const distF = 1 + Math.min(1, bestRealD / 50) * 0.4;
+        const reacq = same && since < 2.5 ? 0.65 : 1;
+        this.reactLeft = this.diff.reaction * (0.8 + Math.random() * 0.5) * angF * distF * reacq * (this.blind > 0 ? 2 : 1);
+        const e = this.diff.aimError * D2R * (0.6 + Math.random() * 0.9) * (reacq < 1 ? 0.75 : 1);
         const a = Math.random() * Math.PI * 2;
         this.errYaw = Math.cos(a) * e; this.errPitch = Math.sin(a) * e * 0.6;
         this.aimHead = Math.random() < this.diff.headChance;
@@ -131,9 +142,11 @@ export class Bot extends Character {
       if (s.team === this.team) continue;
       const d = s.pos.distanceTo(this.pos);
       if (d > s.radius) continue;
+      // ayak sesi: sadece yakınsa ve her zaman değil
+      if (s.kind === 'step' && (d > s.radius * 0.75 || Math.random() < 0.45)) continue;
       if (!this.visible) {
         this.alertPos = s.pos.clone();
-        this.alertUntil = G.time + 2.0;
+        this.alertUntil = G.time + (s.kind === 'shot' ? 1.8 : 1.2);
         // bazen sese doğru git
         const o = this.objective;
         const holding = o && (o.kind === 'hold' || o.kind === 'guard') && this.pathDone();
@@ -182,6 +195,7 @@ export class Bot extends Character {
     this.tagT = Math.max(0, this.tagT - dt);
     this.blind = Math.max(0, this.blind - dt);
     if (!this.alive) { this.updateModel(dt, true); return; }
+    if (this.blind > 0.6) this.visible = false; // flaş yiyen bot göremez
     const frozen = game.state === 'freeze';
     this.thinkT -= dt;
     if (this.thinkT <= 0 && !frozen) {
@@ -243,7 +257,7 @@ export class Bot extends Character {
       const L = this.objective.look;
       desYaw = yawTo(L.x - this.pos.x, L.z - this.pos.z) + this.lookOff;
     }
-    const turn = this.diff.turnSpeed * D2R * dt * (engaging ? 1.6 : 1);
+    const turn = this.diff.turnSpeed * D2R * dt * (engaging ? 1.25 : 1);
     const dy = angDiff(desYaw, this.yaw);
     this.yaw += Math.max(-turn, Math.min(turn, dy));
     this.pitch += Math.max(-turn, Math.min(turn, desPitch - this.pitch));
@@ -306,7 +320,7 @@ export class Bot extends Character {
       if (this.stepDist > 2.1) {
         this.stepDist = 0;
         if (G.camera.position.distanceTo(this.pos) < 28) G.audio.step(this.pos, 0.35);
-        G.soundEvent(this.pos, 'step', this.team, 14);
+        G.soundEvent(this.pos, 'step', this.team, 11);
       }
     }
 
@@ -353,7 +367,7 @@ export class Bot extends Character {
     if (errA > tol) return;
     // isabetli atış için dur
     const hs = Math.hypot(this.vel.x, this.vel.z);
-    if (this.diff.strafe && hs > this.moveSpeed() * 0.45 && dist > 7) return;
+    if (hs > this.moveSpeed() * 0.45 && dist > 5) return; // koşarken ateş etme (tüm zorluklar)
     if (d.id === 'awp' && hs > 1.2) return;
 
     ws.mag--;

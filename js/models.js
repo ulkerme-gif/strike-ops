@@ -3,6 +3,31 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// Bir grubun doğrudan çocuğu olan tüm parçaları renklerini köşe rengine yazarak TEK mesh'e birleştir
+// (karakter başına çizim çağrısı ~45'ten ~10'a iner)
+const charMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05 });
+function mergeChildren(group) {
+  const parts = [];
+  for (const o of [...group.children]) {
+    if (!o.isMesh || o.children.length) continue;
+    o.updateMatrix();
+    const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    const c = o.material.color || new THREE.Color(1, 1, 1);
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    parts.push({ o, g });
+  }
+  if (parts.length < 2) return;
+  const merged = mergeGeometries(parts.map(x => x.g), false);
+  if (!merged) return;
+  for (const { o } of parts) group.remove(o);
+  group.add(new THREE.Mesh(merged, charMat));
+}
 import { ASSETS } from './assets-config.js';
 
 const M = {};
@@ -180,27 +205,14 @@ function grenade(color, r, len, stripe) {
 const loaded = { weapons: {}, characters: {} };
 const loader = new GLTFLoader();
 
-function fitObject(obj, targetLen, rot, offset) {
-  obj.rotation.set(rot[0], rot[1], rot[2]);
-  const wrap = new THREE.Group();
-  wrap.add(obj);
-  wrap.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(wrap);
-  const size = box.getSize(new THREE.Vector3());
-  const s = targetLen / Math.max(size.x, size.y, size.z, 1e-4);
-  obj.scale.multiplyScalar(s);
-  wrap.updateMatrixWorld(true);
-  const box2 = new THREE.Box3().setFromObject(wrap);
-  const c = box2.getCenter(new THREE.Vector3());
-  obj.position.sub(c).add(new THREE.Vector3(offset[0], offset[1], offset[2]));
-  return wrap;
-}
-
 export async function loadAssets(onProgress) {
   const jobs = [];
+  const byUrl = new Map();
   for (const [id, cfg] of Object.entries(ASSETS.weapons)) {
     if (!cfg.url) continue;
-    jobs.push(loader.loadAsync(cfg.url).then(gltf => {
+    if (!byUrl.has(cfg.url)) byUrl.set(cfg.url, loader.loadAsync(cfg.url));
+    jobs.push(byUrl.get(cfg.url).then(gltf => {
+      gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; if (o.material.map) o.material.map.anisotropy = 4; } });
       loaded.weapons[id] = { scene: gltf.scene, cfg };
     }).catch(e => console.warn('Silah modeli yüklenemedi:', id, e)));
   }
@@ -215,17 +227,26 @@ export async function loadAssets(onProgress) {
   await Promise.all(jobs);
 }
 
+export function hasModel(id) { return !!loaded.weapons[id]; }
+
+const silencerMat = () => mat('silencer', 0x1d1e20, 0.45, 0.6);
 export function buildWeapon(id) {
   const L = loaded.weapons[id];
   if (L) {
-    const obj = L.scene.clone(true);
-    const g = fitObject(obj, L.cfg.length, L.cfg.rot, L.cfg.offset);
-    const proc = BUILDERS[id] ? BUILDERS[id]() : null;
-    g.userData.hands = proc ? proc.userData.hands : { r: [0, -0.06, 0.05], l: [0, -0.03, -0.3] };
+    const g = new THREE.Group();
+    g.add(L.scene.clone(true));
+    const cfg = L.cfg;
+    g.userData.hands = cfg.hands;
+    const m = cfg.muzzle;
     const mz = new THREE.Object3D();
-    mz.position.set(0, 0, -L.cfg.length / 2);
+    mz.position.set(m[0], m[1], m[2]);
+    if (cfg.silencer) {
+      const sil = C(g, 0.0155, 0.15, silencerMat(), m[0], m[1], m[2] - 0.072, 16);
+      sil.castShadow = true;
+      mz.position.z -= 0.15;
+    }
     g.add(mz); g.userData.muzzle = mz;
-    g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+    g.userData.real = true;
     return g;
   }
   const b = BUILDERS[id] || BUILDERS.glock;
@@ -236,7 +257,8 @@ export function buildWeapon(id) {
 function limb(parent, from, to, thick, m) {
   const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
   const len = a.distanceTo(b);
-  const o = new THREE.Mesh(new RoundedBoxGeometry(thick, len, thick, 2, thick * 0.35), m);
+  const o = new THREE.Mesh(new THREE.CapsuleGeometry(thick * 0.5, Math.max(0.01, len - thick), 4, 12), m);
+  o.scale.set(1, 1, 0.85);
   o.position.copy(a).add(b).multiplyScalar(0.5);
   o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   parent.add(o);
@@ -247,23 +269,34 @@ export function buildViewmodel(id, team) {
   const root = new THREE.Group();
   const w = buildWeapon(id);
   root.add(w);
-  const sleeve = mat('sleeve' + team, team === 'T' ? 0x8a7450 : 0x3d5173, 0.9, 0);
-  const sleeve2 = mat('cuff' + team, team === 'T' ? 0x6e5c3e : 0x2f405c, 0.9, 0);
   const h = w.userData.hands;
-  const twoHand = !!h.l;
-  if (h.r) {
-    const hr = h.r;
-    const elbowR = [hr[0] + 0.13, hr[1] - 0.2, hr[2] + 0.25];
-    limb(root, [hr[0] + 0.18, hr[1] - 0.35, hr[2] + 0.55], elbowR, 0.085, sleeve);
-    limb(root, elbowR, [hr[0] + 0.01, hr[1] - 0.02, hr[2] + 0.05], 0.07, sleeve2);
-    B(root, 0.06, 0.075, 0.09, glove(), hr[0] + 0.005, hr[1] - 0.005, hr[2], -0.3);
+  const r0 = h.r || [0, 0, 0];
+  // silahı kaydır: sağ el (kabza) kökün orijinine gelsin
+  w.position.set(-r0[0], -r0[1], -r0[2]);
+  const sleeve = mat('sleeve' + team, team === 'T' ? 0x7d6a4a : 0x34465f, 0.92, 0);
+  const cuff = mat('cuff' + team, team === 'T' ? 0x5c4e36 : 0x243245, 0.9, 0);
+  const gl = mat('glove2', 0x2a2622, 0.75, 0.05);
+  const real = !!w.userData.real;
+  const hand = (x, y, z, rz, side) => {
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.set(-0.25, 0, rz); root.add(g);
+    const palm = new THREE.Mesh(rbox(0.034, 0.075, 0.085), gl); g.add(palm);
+    const fingers = new THREE.Mesh(rbox(0.03, 0.06, 0.03), gl); fingers.position.set(-0.022 * side, -0.005, -0.03); g.add(fingers);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.035, 3, 8), gl); thumb.position.set(-0.018 * side, 0.03, -0.012); thumb.rotation.set(1.2, 0, 0.3 * side); g.add(thumb);
+    return g;
+  };
+  {
+    const elbowR = [0.12, -0.2, 0.26];
+    limb(root, [0.17, -0.36, 0.56], elbowR, 0.08, sleeve);
+    limb(root, elbowR, [0.03, -0.04, 0.07], 0.06, sleeve);
+    limb(root, [0.035, -0.045, 0.085], [0.02, -0.025, 0.045], 0.062, cuff);
+    hand(real ? 0.022 : 0.012, -0.01, 0.005, -0.15, 1);
   }
-  if (twoHand) {
-    const hl = h.l;
-    const elbowL = [hl[0] - 0.2, hl[1] - 0.22, hl[2] + 0.2];
-    limb(root, [hl[0] - 0.32, hl[1] - 0.35, hl[2] + 0.55], elbowL, 0.085, sleeve);
-    limb(root, elbowL, [hl[0] - 0.02, hl[1] - 0.03, hl[2] + 0.02], 0.07, sleeve2);
-    B(root, 0.065, 0.06, 0.09, glove(), hl[0] - 0.012, hl[1] - 0.02, hl[2], 0, 0, 0.3);
+  if (h.l) {
+    const hl = [h.l[0] - r0[0], h.l[1] - r0[1], h.l[2] - r0[2]];
+    const elbowL = [hl[0] - 0.19, hl[1] - 0.23, hl[2] + 0.2];
+    limb(root, [hl[0] - 0.3, hl[1] - 0.36, hl[2] + 0.55], elbowL, 0.08, sleeve);
+    limb(root, elbowL, [hl[0] - 0.035, hl[1] - 0.06, hl[2] + 0.03], 0.06, sleeve);
+    hand(hl[0] - (real ? 0.012 : 0.016), hl[1] - (real ? 0.045 : 0.03), hl[2], 0.35, -1);
   }
   root.userData.muzzle = w.userData.muzzle;
   root.userData.weapon = w;
@@ -272,6 +305,15 @@ export function buildViewmodel(id, team) {
 }
 
 // ---------- Karakterler ----------
+function Cap(p, r, len, m, x, y, z) {
+  const o = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 10), m);
+  o.position.set(x, y, z); p.add(o); return o;
+}
+function Sph(p, r, m, x, y, z, sx = 1, sy = 1, sz = 1, part) {
+  const g = part ? new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, part) : new THREE.SphereGeometry(r, 18, 12);
+  const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); p.add(o); return o;
+}
+
 export function buildCharacter(team) {
   const L = loaded.characters[team];
   if (L) return buildGLBCharacter(L, team);
@@ -287,42 +329,46 @@ export function buildCharacter(team) {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
   const hips = new THREE.Group(); hips.position.y = 0.92; body.add(hips);
-  B(hips, 0.36, 0.18, 0.22, pants, 0, 0, 0);
+  B(hips, 0.34, 0.18, 0.22, pants, 0, 0, 0);
+  B(hips, 0.36, 0.05, 0.24, mat('belt', 0x2a2520, 0.7, 0.1), 0, 0.07, 0);
   const legs = [];
   for (const s of [-1, 1]) {
     const thigh = new THREE.Group(); thigh.position.set(s * 0.1, -0.04, 0); hips.add(thigh);
-    B(thigh, 0.16, 0.46, 0.18, pants, 0, -0.23, 0);
+    Cap(thigh, 0.085, 0.3, pants, 0, -0.23, 0);
+    if (s > 0) B(thigh, 0.07, 0.12, 0.14, vestM, 0.075, -0.2, 0); // bacak çantası / kılıf
     const knee = new THREE.Group(); knee.position.y = -0.46; thigh.add(knee);
-    B(knee, 0.14, 0.42, 0.16, pants, 0, -0.21, 0);
-    B(knee, 0.15, 0.1, 0.27, boots, 0, -0.42, -0.04);
-    if (!T) B(knee, 0.155, 0.12, 0.17, vestM, 0, -0.02, -0.01); // dizlik
+    Cap(knee, 0.068, 0.28, pants, 0, -0.2, 0);
+    B(knee, 0.13, 0.1, 0.26, boots, 0, -0.42, -0.04);
+    if (!T) B(knee, 0.14, 0.11, 0.06, vestM, 0, -0.02, -0.06); // dizlik
     legs.push({ thigh, knee });
   }
   const spine = new THREE.Group(); spine.position.y = 0.08; hips.add(spine);
-  B(spine, 0.4, 0.52, 0.23, cloth, 0, 0.27, 0);
-  B(spine, 0.44, 0.38, 0.28, vestM, 0, 0.3, 0);
-  B(spine, 0.12, 0.1, 0.03, accent, 0.1, 0.36, -0.145);
-  B(spine, 0.1, 0.12, 0.05, vestM, -0.12, 0.2, -0.16);
-  B(spine, 0.1, 0.12, 0.05, vestM, 0.02, 0.2, -0.16);
+  B(spine, 0.38, 0.52, 0.22, cloth, 0, 0.27, 0);
+  Cap(spine, 0.08, 0.34, cloth, 0, 0.47, 0).rotation.z = Math.PI / 2; // omuzlar
+  B(spine, 0.42, 0.37, 0.27, vestM, 0, 0.3, 0);
+  B(spine, 0.12, 0.1, 0.03, accent, 0.1, 0.38, -0.142);
+  for (const px of [-0.13, 0, 0.13]) B(spine, 0.1, 0.12, 0.055, vestM, px, 0.2, -0.16); // şarjör cepleri
   const neck = new THREE.Group(); neck.position.y = 0.56; spine.add(neck);
+  Cap(neck, 0.05, 0.05, T ? head : skin, 0, 0.02, 0);
   if (T) {
-    B(neck, 0.21, 0.25, 0.23, head, 0, 0.13, 0);
-    B(neck, 0.17, 0.045, 0.02, skin, 0, 0.16, -0.112);
-    B(neck, 0.1, 0.06, 0.02, mat('eyes', 0x111111, 0.5, 0), 0, 0.16, -0.122);
+    Sph(neck, 0.115, head, 0, 0.14, 0, 0.95, 1.12, 1.02);       // kar maskesi
+    B(neck, 0.15, 0.04, 0.03, skin, 0, 0.165, -0.098);            // göz açıklığı
+    Sph(neck, 0.012, mat('eyes', 0x111111, 0.4, 0), -0.035, 0.165, -0.112);
+    Sph(neck, 0.012, mat('eyes', 0x111111, 0.4, 0), 0.035, 0.165, -0.112);
   } else {
-    B(neck, 0.2, 0.23, 0.21, skin, 0, 0.12, 0);
-    B(neck, 0.25, 0.12, 0.26, head, 0, 0.25, 0.005);
-    B(neck, 0.18, 0.05, 0.03, mat('goggles', 0x111820, 0.2, 0.5), 0, 0.15, -0.105);
-    B(neck, 0.16, 0.06, 0.03, head, 0, 0.06, -0.1);
+    Sph(neck, 0.105, skin, 0, 0.13, -0.005, 0.95, 1.12, 1.0);    // yüz
+    Sph(neck, 0.13, head, 0, 0.17, 0.005, 1, 0.95, 1.08, Math.PI * 0.55); // kask
+    B(neck, 0.17, 0.045, 0.04, mat('goggles', 0x101820, 0.15, 0.6), 0, 0.2, -0.105); // gözlük
+    B(neck, 0.16, 0.07, 0.04, head, 0, 0.07, -0.09);              // yüz maskesi
   }
   // kollar (silahı tutar pozda)
   const arms = [];
   for (const s of [-1, 1]) {
     const sh = new THREE.Group(); sh.position.set(s * 0.25, 0.47, 0); spine.add(sh);
-    B(sh, 0.12, 0.3, 0.13, cloth, 0, -0.14, 0);
+    Cap(sh, 0.062, 0.18, cloth, 0, -0.14, 0);
     const el = new THREE.Group(); el.position.y = -0.28; sh.add(el);
-    B(el, 0.105, 0.28, 0.11, cloth, 0, -0.13, 0);
-    B(el, 0.09, 0.1, 0.1, glove(), 0, -0.3, 0);
+    Cap(el, 0.054, 0.18, cloth, 0, -0.13, 0);
+    Sph(el, 0.05, glove(), 0, -0.29, 0, 1, 1.2, 1.1);
     arms.push({ sh, el, s });
   }
   // sağ kol: kabza, sol kol: el kundağı
@@ -331,6 +377,7 @@ export function buildCharacter(team) {
   const gunHolder = new THREE.Group(); gunHolder.position.set(0.08, 0.27, -0.26); spine.add(gunHolder);
 
   root.userData = { kind: 'proc', body, hips, spine, neck, legs, arms, gunHolder };
+  for (const g of [hips, spine, neck, ...legs.flatMap(l => [l.thigh, l.knee]), ...arms.flatMap(a => [a.sh, a.el])]) mergeChildren(g);
   root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
   return root;
 }
@@ -370,7 +417,9 @@ export function setCharacterWeapon(model, id) {
   while (gh.children.length) gh.remove(gh.children[0]);
   if (!id) return;
   const w = buildWeapon(id);
-  w.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  const r = (w.userData.hands && w.userData.hands.r) || [0, 0, 0];
+  w.position.set(-r[0], -r[1], -r[2]);
+  w.traverse(o => { if (o.isMesh) o.castShadow = false; }); // performans: botların silahı gölge çizmez
   gh.add(w);
 }
 
@@ -421,10 +470,13 @@ export function animateCharacter(model, dt, speed, crouch, pitch, phase, dead, d
 }
 
 export function buildBombModel() {
-  const g = BUILDERS.c4();
-  g.scale.setScalar(1.6);
-  const light = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
-  light.position.set(-0.03, 0.035, 0.03);
+  const g = new THREE.Group();
+  const real = !!loaded.weapons.c4;
+  const inner = buildWeapon('c4');
+  if (real) inner.position.y = 0.03; else { inner.scale.setScalar(1.6); inner.position.y = 0.044; }
+  g.add(inner);
+  const light = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2020 }));
+  light.position.set(real ? 0.0 : -0.048, real ? 0.064 : 0.1, real ? 0.0 : 0.048);
   g.add(light);
   g.userData.light = light;
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });

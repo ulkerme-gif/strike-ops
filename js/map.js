@@ -187,8 +187,9 @@ export function createMap(scene, quality) {
     gLip.box(x0, R.y0 - 0.25, z1 - 0.6, x1, R.y0, z1 - 0.3);
   }
 
-  const wallMatB = new THREE.MeshStandardMaterial({ map: wallTx.blocks.map, bumpMap: wallTx.blocks.bump, bumpScale: 2.2, roughness: 0.95, vertexColors: true });
-  const wallMatP = new THREE.MeshStandardMaterial({ map: wallTx.plaster.map, bumpMap: wallTx.plaster.bump, bumpScale: 1.6, roughness: 0.95, vertexColors: true });
+  const nS = new THREE.Vector2(1, 1);
+  const wallMatB = new THREE.MeshStandardMaterial({ map: wallTx.blocks.map, normalMap: wallTx.blocks.normal, normalScale: nS, roughness: 0.92, vertexColors: true });
+  const wallMatP = new THREE.MeshStandardMaterial({ map: wallTx.plaster.map, normalMap: wallTx.plaster.normal, normalScale: nS, roughness: 0.94, vertexColors: true });
   const lipMat = new THREE.MeshStandardMaterial({ map: wallTx.blocks.map, color: 0x9a8566, roughness: 1, vertexColors: true });
   for (const [g, m] of [[gBlocks, wallMatB], [gPlaster, wallMatP], [gLip, lipMat]]) {
     const mesh = new THREE.Mesh(g.build(), m);
@@ -198,8 +199,9 @@ export function createMap(scene, quality) {
 
   // ---------- Zemin ----------
   const sand = TX.sandTexture();
-  sand.repeat.set(W * CELL / 6, H * CELL / 6);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshStandardMaterial({ map: sand, roughness: 1 }));
+  sand.map.repeat.set(W * CELL / 6, H * CELL / 6);
+  sand.normal.repeat.set(W * CELL / 6, H * CELL / 6);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshStandardMaterial({ map: sand.map, normalMap: sand.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1 }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(W * CELL / 2, 0, H * CELL / 2);
   floor.receiveShadow = true;
@@ -210,7 +212,8 @@ export function createMap(scene, quality) {
   for (const R of greedy((c, r) => at(c, r) === 'a' || at(c, r) === 'b')) {
     gTile.quad([[R.c * CELL, 0.012, (R.r + R.h) * CELL], [(R.c + R.w) * CELL, 0.012, (R.r + R.h) * CELL], [(R.c + R.w) * CELL, 0.012, R.r * CELL], [R.c * CELL, 0.012, R.r * CELL]], [0, 1, 0], q => [q[0], q[2]]);
   }
-  const tileMesh = new THREE.Mesh(gTile.build(), new THREE.MeshStandardMaterial({ map: TX.tileTexture(), roughness: 0.85, vertexColors: true }));
+  const tileTx = TX.tileTexture();
+  const tileMesh = new THREE.Mesh(gTile.build(), new THREE.MeshStandardMaterial({ map: tileTx.map, normalMap: tileTx.normal, roughness: 0.82, vertexColors: true }));
   tileMesh.receiveShadow = true;
   group.add(tileMesh);
 
@@ -223,13 +226,14 @@ export function createMap(scene, quality) {
       boxes.push({ minX: x0, minY: 0, minZ: z0, maxX: x1, maxY: h, maxZ: z1, kind: 'floor' });
     }
   }
-  const platMesh = new THREE.Mesh(gPlat.build(), new THREE.MeshStandardMaterial({ map: TX.concreteTexture(), roughness: 0.95, vertexColors: true }));
+  const concTx = TX.concreteTexture();
+  const platMesh = new THREE.Mesh(gPlat.build(), new THREE.MeshStandardMaterial({ map: concTx.map, normalMap: concTx.normal, roughness: 0.95, vertexColors: true }));
   platMesh.castShadow = true; platMesh.receiveShadow = true;
   group.add(platMesh);
 
   // ---------- Sandıklar & variller ----------
   const crate = TX.crateTexture();
-  const crateMat = new THREE.MeshStandardMaterial({ map: crate.map, bumpMap: crate.bump, bumpScale: 2, roughness: 0.9 });
+  const crateMat = new THREE.MeshStandardMaterial({ map: crate.map, normalMap: crate.normal, roughness: 0.88 });
   const barrelMat = new THREE.MeshStandardMaterial({ map: TX.metalTexture('#7d2a1c'), roughness: 0.6, metalness: 0.3 });
   const barrelMat2 = new THREE.MeshStandardMaterial({ map: TX.metalTexture('#2f4f6a'), roughness: 0.6, metalness: 0.3 });
   const crateGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -351,7 +355,18 @@ export function createSky(scene, renderer, quality) {
   scene.add(sky);
   scene.fog = new THREE.Fog(0xe3d2b0, 60, 260);
 
-  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0xb3936a, 1.25);
+  // gökyüzünden ortam aydınlatması (metal ve pürüzlü yüzeyler daha gerçekçi görünür)
+  {
+    const pm = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(new THREE.Mesh(skyGeo, skyMat));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshBasicMaterial({ color: 0xa88a60 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = -2; envScene.add(ground);
+    scene.environment = pm.fromScene(envScene, 0.02, 1, 1000).texture;
+    scene.environmentIntensity = 0.55;
+    pm.dispose();
+  }
+  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0xb3936a, 0.75);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff0d6, 2.9);
   const sd = skyMat.uniforms.sunDir.value;

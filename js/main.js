@@ -31,7 +31,7 @@ window.G = G; // hata ayıklama için
 
 // ---------- render ----------
 const Q = settings.quality;
-const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low', powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q === 'high' ? 2 : Q === 'medium' ? 1.5 : 1));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

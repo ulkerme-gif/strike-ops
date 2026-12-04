@@ -129,9 +129,10 @@ export const SHOP = [
 ];
 
 export const DIFFICULTY = {
-  easy:   { label: 'Kolay',  reaction: 0.6,  aimError: 6.5, turnSpeed: 230, headChance: 0.12, errDecay: 0.85, sprayControl: 0.2, strafe: false },
-  normal: { label: 'Normal', reaction: 0.36, aimError: 3.6, turnSpeed: 400, headChance: 0.28, errDecay: 0.5,  sprayControl: 0.5, strafe: true },
-  hard:   { label: 'Zor',    reaction: 0.2,  aimError: 1.8, turnSpeed: 680, headChance: 0.45, errDecay: 0.28, sprayControl: 0.8, strafe: true },
+  // reaction: saniye (görünce ateşe başlama), aimError: derece (ilk mermideki sapma), turnSpeed: derece/sn
+  easy:   { label: 'Kolay',  reaction: 0.85, aimError: 8.0, turnSpeed: 180, headChance: 0.08, errDecay: 1.2,  sprayControl: 0.1,  strafe: false },
+  normal: { label: 'Normal', reaction: 0.5,  aimError: 4.5, turnSpeed: 330, headChance: 0.22, errDecay: 0.65, sprayControl: 0.45, strafe: true },
+  hard:   { label: 'Zor',    reaction: 0.3,  aimError: 2.4, turnSpeed: 560, headChance: 0.4,  errDecay: 0.38, sprayControl: 0.75, strafe: true },
 };
 
 export const BOT_NAMES = {

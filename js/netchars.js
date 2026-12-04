@@ -61,7 +61,7 @@ export class RemotePlayer extends Character {
     const hs = Math.hypot(this.vel.x, this.vel.z);
     if (this.onGround && hs > 3.4 && this.crouch < 0.5) {
       this.stepDist += hs * dt;
-      if (this.stepDist > 2.1) { this.stepDist = 0; G.soundEvent(this.pos, 'step', this.team, 16); if (G.camera.position.distanceTo(this.pos) < 28) G.audio.step(this.pos, 0.35); }
+      if (this.stepDist > 2.1) { this.stepDist = 0; G.soundEvent(this.pos, 'step', this.team, 11); if (G.camera.position.distanceTo(this.pos) < 28) G.audio.step(this.pos, 0.35); }
     }
     this.updateModel(dt, true);
   }

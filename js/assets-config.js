@@ -1,27 +1,31 @@
 // ============================================================
-//  İSTEĞE BAĞLI 3D MODELLER VE SESLER
-//  Oyun hiçbir dosya OLMADAN çalışır (her şey kodla üretiliyor).
-//  Gerçek model kullanmak istersen .glb dosyasını /models klasörüne
-//  koy ve aşağıdaki "url" alanını doldur. Boş bırakılanlar için
-//  oyunun kendi (prosedürel) modeli kullanılır.
+//  3D MODELLER VE SESLER
+//  Silahlar /models/weapons klasöründeki .glb dosyalarından yüklenir.
+//  Bu GLB'ler hazırlanırken yönleri ve ölçekleri düzeltildi:
+//  namlu -Z yönünde, yukarı +Y, gerçek boyutlarında (metre), merkezleri orijinde.
+//  Bir dosya silinirse veya yüklenemezse oyun o silah için kodla çizilen modeli kullanır.
+//
+//  hands.r = sağ el (kabza), hands.l = sol el (el kundağı), muzzle = namlu ağzı  [x, y, z] metre
 // ============================================================
 
 export const ASSETS = {
-  // Elde görünen silahlar (birinci şahıs) ve botların elindeki silahlar.
-  // rot: [x, y, z] radyan — namlu -Z yönüne bakmalı. length: metre cinsinden toplam boy.
-  // offset: [x, y, z] — kabzanın modeldeki konumunu düzeltmek için.
   weapons: {
-    ak47:   { url: '', length: 0.88, rot: [0, 0, 0], offset: [0, 0, 0] },
-    m4a1:   { url: '', length: 0.84, rot: [0, 0, 0], offset: [0, 0, 0] },
-    awp:    { url: '', length: 1.18, rot: [0, 0, 0], offset: [0, 0, 0] },
-    mp9:    { url: '', length: 0.50, rot: [0, 0, 0], offset: [0, 0, 0] },
-    deagle: { url: '', length: 0.27, rot: [0, 0, 0], offset: [0, 0, 0] },
-    glock:  { url: '', length: 0.19, rot: [0, 0, 0], offset: [0, 0, 0] },
-    usp:    { url: '', length: 0.35, rot: [0, 0, 0], offset: [0, 0, 0] },
-    knife:  { url: '', length: 0.30, rot: [0, 0, 0], offset: [0, 0, 0] },
+    ak47:   { url: 'models/weapons/ak47.glb',   hands: { r: [0, -0.03, 0.18],   l: [0, 0.042, -0.14] },  muzzle: [0, 0.062, -0.44] },
+    m4a1:   { url: 'models/weapons/m4a1.glb',   hands: { r: [0, -0.035, 0.15],  l: [0, 0.035, -0.17] },  muzzle: [0, 0.065, -0.42] },
+    awp:    { url: 'models/weapons/awp.glb',    hands: { r: [0, -0.035, 0.285], l: [0, -0.015, -0.09] }, muzzle: [0, 0.038, -0.60] },
+    mp9:    { url: 'models/weapons/mp9.glb',    hands: { r: [0, -0.01, 0.025],  l: [0, -0.025, -0.098] }, muzzle: [0, 0.06, -0.31] },
+    deagle: { url: 'models/weapons/deagle.glb', hands: { r: [0, -0.02, 0.07],   l: [-0.022, -0.03, 0.06] }, muzzle: [0, 0.055, -0.133] },
+    glock:  { url: 'models/weapons/glock.glb',  hands: { r: [0, -0.015, 0.055], l: [-0.02, -0.025, 0.045] }, muzzle: [0, 0.05, -0.093] },
+    // USP-S için ayrı model gelmedi: Glock modeli + susturucu kullanılıyor
+    usp:    { url: 'models/weapons/glock.glb',  hands: { r: [0, -0.015, 0.055], l: [-0.02, -0.025, 0.045] }, muzzle: [0, 0.05, -0.093], silencer: true },
+    knife:  { url: 'models/weapons/knife.glb',  hands: { r: [0, -0.008, 0.025] }, muzzle: [0, -0.02, -0.1] },
+    he:     { url: 'models/weapons/he.glb',     hands: { r: [0, -0.01, 0] },  muzzle: [0, 0.05, 0] },
+    flash:  { url: 'models/weapons/flash.glb',  hands: { r: [0, -0.01, 0] },  muzzle: [0, 0.06, 0] },
+    smoke:  { url: 'models/weapons/smoke.glb',  hands: { r: [0, -0.01, 0] },  muzzle: [0, 0.07, 0] },
+    c4:     { url: 'models/weapons/c4.glb',     hands: { r: [0.1, -0.02, 0.03], l: [-0.1, -0.02, 0.03] }, muzzle: [0, 0, -0.06] },
   },
 
-  // Karakter modelleri (riglenmiş .glb önerilir, ör. Mixamo).
+  // Karakter modelleri (riglenmiş .glb, ör. Mixamo). Boşsa kodla çizilen askerler kullanılır.
   // Animasyon adlarında "idle", "walk/run", "death/die" geçerse otomatik kullanılır.
   characters: {
     T:  { url: '', height: 1.8, rotY: 0 },

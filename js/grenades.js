@@ -29,7 +29,7 @@ export class Grenades {
 
   spawn(id, owner, type, origin, vel, visual) {
     const mesh = buildWeapon(type);
-    mesh.scale.setScalar(1.3);
+    if (!mesh.userData.real) mesh.scale.setScalar(1.3);
     this.G.scene.add(mesh);
     this.list.push({ id, type, owner, pos: origin.clone(), vel: vel.clone(), t: 0, rest: 0, mesh, visual, spin: new THREE.Vector3(Math.random() * 10, Math.random() * 10, 0) });
   }

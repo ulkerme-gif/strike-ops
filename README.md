@@ -5,6 +5,7 @@ Tarayıcıda çalışan, CS:GO tarzı birinci şahıs nişancı oyunu:
 - **Çok oyunculu**: oda kodu ile arkadaşlarınla oyna. Boş yerleri botlar doldurur.
 - Bomba kurma ve imha etme, ekonomi, satın alma menüsü, sprey deseni, HE/flaş/sis bombaları, radar, skor tablosu
 - **Tablet desteği**: kayan joystick, sürükleyerek nişan alma, silah çubuğu, nişan yardımı, isteğe bağlı otomatik ateş
+- **Gerçek silah modelleri** (AK-47, M4A1, AWP, MP9, Deagle, Glock, bıçak, bombalar, C4)
 
 Build adımı yok. Bu klasörün içeriğini bir GitHub reposunun köküne koyup GitHub Pages'i açman yeterli.
 
@@ -35,7 +36,7 @@ gh api -X POST "repos/$GITHUB_REPOSITORY/pages" -f "source[branch]=main" -f "sou
 
 6. 1–2 dakika sonra oyun açılır: `https://KULLANICI_ADIN.github.io/strike-ops/`
 
-**Güncelleme yaparken** yeni zip'i yine köke at, aynı 3 git komutunu çalıştır.
+**Güncelleme yaparken** yeni zip'i yine köke at, aynı 3 git komutunu çalıştır. Değişiklik birkaç dakika içinde siteye yansır. Eski sürüm görünürse sayfayı yenile; Safari'de gerekirse sekmeyi kapatıp yeniden aç.
 
 **Codespaces içinde denemek için:**
 
@@ -116,6 +117,24 @@ models/               Kendi .glb modellerin için (bkz. models/README.md)
 `#` duvar, `.` zemin, `a`/`b` bomba bölgeleri, `t`/`k` doğma noktaları, `c`/`C` sandık, `o` varil, `1 2 3` merdiven/platform yükseklikleri.
 Botlar yolu otomatik bulur.
 
-## Model ve ses eklemek
+## Silah modelleri
 
-Oyun hiçbir dosya olmadan çalışır. Gerçek modeller eklemek istersen `models/README.md` dosyasına bak.
+`models/weapons/` klasöründeki silahlar senin gönderdiğin FBX dosyalarından dönüştürüldü:
+- Dokular küçültülüp GLB dosyasının içine gömüldü.
+- Ağır modeller sadeleştirildi (Glock 75 bin → 14 bin üçgen, bıçak 76 bin → 12 bin, sis 53 bin → 6 bin).
+- Hepsinin yönü ve ölçüsü düzeltildi.
+
+| Silah | Kaynak |
+|---|---|
+| AK-47, M4A1, AWP, MP9, Desert Eagle, Glock-17 | gönderilen FBX + dokular |
+| Bıçak | Format.fbx (karambit) |
+| HE, flaş (M84), sis | gönderilen FBX + dokular |
+| C4 | sale.zip içindeki bomb.fbx |
+| USP-S | ayrı model yok: Glock modeli + susturucu |
+
+Kabza, el kundağı ve namlu noktaları `js/assets-config.js` içinde. Bir silahı değiştirmek istersen GLB'yi aynı adla değiştirmen yeterli.
+Repo herkese açık olduğu için modellerin lisanslarını (CC0 / CC-BY / ücretsiz kullanım) kontrol et.
+
+## Karakter modeli eklemek
+
+Askerler şu an kodla çiziliyor. Mixamo'dan riglenmiş T ve CT karakterleri gönderirsen onlarla değiştirilebilir (bkz. `models/README.md`).

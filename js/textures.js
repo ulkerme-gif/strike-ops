@@ -45,6 +45,26 @@ function blotches(ctx, w, h, r, n, colors, alpha, size) {
   ctx.globalAlpha = 1;
 }
 
+// Yükseklik görüntüsünden normal haritası (Sobel). Işık-gölge kabartmayı çok daha gerçekçi gösterir.
+export function normalFromCanvas(src, strength = 2, repeat = true) {
+  const W = src.width, H = src.height;
+  const sd = src.getContext('2d').getImageData(0, 0, W, H).data;
+  const h = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) h[i] = (sd[i * 4] * 0.3 + sd[i * 4 + 1] * 0.59 + sd[i * 4 + 2] * 0.11) / 255;
+  const c = cv(W, H), x = c.getContext('2d'), img = x.createImageData(W, H), d = img.data;
+  const at = (u, v) => h[((v + H) % H) * W + ((u + W) % W)];
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) {
+    const dx = (at(u + 1, v - 1) + 2 * at(u + 1, v) + at(u + 1, v + 1)) - (at(u - 1, v - 1) + 2 * at(u - 1, v) + at(u - 1, v + 1));
+    const dy = (at(u - 1, v + 1) + 2 * at(u, v + 1) + at(u + 1, v + 1)) - (at(u - 1, v - 1) + 2 * at(u, v - 1) + at(u + 1, v - 1));
+    let nx = -dx * strength, ny = dy * strength, nz = 1;
+    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const i = (v * W + u) * 4;
+    d[i] = (nx * 0.5 + 0.5) * 255; d[i + 1] = (ny * 0.5 + 0.5) * 255; d[i + 2] = (nz * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return tex(c, { srgb: false, repeat });
+}
+
 export function sandTexture() {
   const S = 512, c = cv(S), x = c.getContext('2d'), r = rng(11);
   x.fillStyle = '#c9a877'; x.fillRect(0, 0, S, S);
@@ -55,7 +75,17 @@ export function sandTexture() {
     x.fillRect(r() * S, r() * S, 1 + r() * 2, 1 + r() * 2);
   }
   grain(x, S, S, r, 22);
-  return tex(c);
+  // kum dalgaları + taneler için yükseklik
+  const hc = cv(S), hx = hc.getContext('2d');
+  hx.fillStyle = '#808080'; hx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {
+    hx.strokeStyle = `rgba(${r() < 0.5 ? '255,255,255' : '0,0,0'},0.18)`; hx.lineWidth = 6 + r() * 10;
+    hx.beginPath(); const y0 = r() * S;
+    for (let xx = -20; xx <= S + 20; xx += 16) hx.lineTo(xx, y0 + Math.sin(xx / 60 + i) * 12);
+    hx.stroke();
+  }
+  blotches(hx, S, S, r, 500, ['#ffffff', '#000000', '#999999'], 0.25, 3);
+  return { map: tex(c), normal: normalFromCanvas(hc, 1.6) };
 }
 
 function stoneBlocks(seed, base, mortar, rows, perRow, plaster) {
@@ -106,7 +136,7 @@ function stoneBlocks(seed, base, mortar, rows, perRow, plaster) {
     x.stroke();
   }
   grain(x, S, S, r, 18);
-  return { map: tex(c), bump: tex(b, { srgb: false }) };
+  return { map: tex(c), bump: tex(b, { srgb: false }), normal: normalFromCanvas(b, plaster ? 2.2 : 3.2) };
 }
 
 export function wallTextures() {
@@ -146,7 +176,7 @@ export function crateTexture() {
   x.fillStyle = '#3a3a3a';
   for (const [nx, ny] of [[12, 12], [S - 12, 12], [12, S - 12], [S - 12, S - 12]]) { x.beginPath(); x.arc(nx, ny, 3, 0, 7); x.fill(); }
   grain(x, S, S, r, 16);
-  return { map: tex(c, { repeat: false }), bump: tex(b, { srgb: false, repeat: false }) };
+  return { map: tex(c, { repeat: false }), bump: tex(b, { srgb: false, repeat: false }), normal: normalFromCanvas(b, 3, false) };
 }
 
 export function tileTexture() {
@@ -161,7 +191,11 @@ export function tileTexture() {
   }
   blotches(x, S, S, r, 60, ['#7d6a4e', '#d8c6a0'], 0.12, 30);
   grain(x, S, S, r, 14);
-  return tex(c);
+  const hc = cv(S), hx = hc.getContext('2d');
+  hx.fillStyle = '#202020'; hx.fillRect(0, 0, S, S);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const v = 200 + (r() - 0.5) * 30 | 0; hx.fillStyle = `rgb(${v},${v},${v})`; hx.fillRect(i * t + 3, j * t + 3, t - 6, t - 6); }
+  blotches(hx, S, S, r, 300, ['#ffffff', '#000000'], 0.12, 3);
+  return { map: tex(c), normal: normalFromCanvas(hc, 2.5) };
 }
 
 export function concreteTexture() {
@@ -170,7 +204,7 @@ export function concreteTexture() {
   blotches(x, S, S, r, 80, ['#a28d6b', '#c9b793', '#8f7b5c'], 0.25, 22);
   x.fillStyle = 'rgba(80,60,40,0.35)'; x.fillRect(0, 0, S, 3);
   grain(x, S, S, r, 20);
-  return tex(c);
+  return { map: tex(c), normal: normalFromCanvas(c, 1.2) };
 }
 
 export function metalTexture(color = '#8a2d1e') {

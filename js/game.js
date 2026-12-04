@@ -316,7 +316,7 @@ export class Game {
     b.pos.copy(c.pos);
     c.hasBomb = false;
     c.money = Math.min(ECON.max, c.money + ECON.plantReward);
-    this.bombMesh.position.copy(b.pos).setY(b.pos.y + 0.05);
+    this.bombMesh.position.copy(b.pos).setY(b.pos.y + 0.005);
     this.bombMesh.rotation.y = c.yaw;
     this.bombMesh.visible = true;
     this.say('big', `Bomba ${zone} bölgesine kuruldu!`, 2.5, '#ff5544');
@@ -330,7 +330,7 @@ export class Game {
     c.hasBomb = false;
     b.state = 'dropped';
     b.pos.copy(c.pos);
-    this.bombMesh.position.copy(c.pos).setY(c.pos.y + 0.05);
+    this.bombMesh.position.copy(c.pos).setY(c.pos.y + 0.005);
     this.bombMesh.visible = true;
     if (this.state === 'live' || this.state === 'freeze') this.assignFetcher();
   }
@@ -707,7 +707,7 @@ export class Game {
     const b = this.bomb, bs = g.b;
     b.state = bs[0]; b.pos.set(bs[1], bs[2], bs[3]); b.timer = bs[4]; b.site = bs[5];
     this.bombMesh.visible = b.state === 'dropped' || b.state === 'planted';
-    if (this.bombMesh.visible) this.bombMesh.position.copy(b.pos).setY(b.pos.y + 0.05);
+    if (this.bombMesh.visible) this.bombMesh.position.copy(b.pos).setY(b.pos.y + 0.005);
     if (prev === 'freeze' && this.state === 'live') { G.audio.ui('go'); G.hud.bigMessage('Başla!', 1.2); }
     const p = this.player;
     for (const e of m.c) {
