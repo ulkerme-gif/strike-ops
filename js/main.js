@@ -1,0 +1,416 @@
+// STRIKE OPS — giriş noktası
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createMap, createSky } from './map.js';
+import { Nav } from './nav.js';
+import { Effects } from './effects.js';
+import { Grenades } from './grenades.js';
+import { AudioSys } from './audio.js';
+import { Hud } from './hud.js';
+import { Input } from './input.js';
+import { Game } from './game.js';
+import { Net } from './net.js';
+import { loadAssets } from './models.js';
+
+const touchDevice = (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0) || /iPad|iPhone|Android/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPadOS masaüstü modu
+
+// ---------- ayarlar ----------
+const KEY = 'strikeops.settings.v1';
+const defaults = {
+  team: 'CT', difficulty: 'normal', teamSize: 5, roundsToWin: 8, quality: touchDevice ? 'low' : 'medium',
+  sens: 2.0, vol: 0.7, touchSens: 1, invertY: false, control: 'auto', touchSize: 1, aimAssist: true, autoFire: false, name: '',
+};
+const settings = { ...defaults };
+try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* yok say */ }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch (e) { /* yok say */ } };
+const touchMode = settings.control === 'touch' || (settings.control === 'auto' && touchDevice);
+
+const G = { settings, time: 0, soundEvents: [], paused: false, isTouch: touchMode, touchMode };
+window.G = G; // hata ayıklama için
+
+// ---------- render ----------
+const Q = settings.quality;
+const renderer = new THREE.WebGLRenderer({ antialias: Q !== 'low', powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q === 'high' ? 2 : Q === 'medium' ? 1.5 : 1));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = Q !== 'low';
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.getElementById('game').appendChild(renderer.domElement);
+G.renderer = renderer;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.05, 600);
+camera.rotation.order = 'YXZ';
+const vmScene = new THREE.Scene();
+const vmCamera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.01, 10);
+vmScene.add(new THREE.HemisphereLight(0xe6eeff, 0x8a7450, 1.5));
+const vmSun = new THREE.DirectionalLight(0xfff0d6, 2.6); vmSun.position.set(-1, 2, 1.2); vmScene.add(vmSun);
+const vmRim = new THREE.DirectionalLight(0xbfd6ff, 1.2); vmRim.position.set(1.5, 0.5, -1); vmScene.add(vmRim);
+{
+  const pm = new THREE.PMREMGenerator(renderer);
+  vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  vmScene.environmentIntensity = 0.55;
+}
+Object.assign(G, { scene, camera, vmScene, vmCamera });
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = vmCamera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix(); vmCamera.updateProjectionMatrix();
+});
+
+// ---------- yardımcılar ----------
+G.soundEvent = (pos, kind, team, radius) => { G.soundEvents.push({ pos: pos.clone(), kind, team, radius, time: G.time }); };
+let shakeAmt = 0;
+G.shake = (pos, strength, radius) => {
+  const d = camera.position.distanceTo(pos);
+  shakeAmt = Math.max(shakeAmt, strength * Math.max(0, 1 - d / radius));
+};
+const $ = id => document.getElementById(id);
+
+// ---------- kurulum ----------
+const loadMsg = $('load-msg');
+async function init() {
+  try { await loadAssets(p => { $('loading').textContent = `Modeller yükleniyor… %${Math.round(p * 100)}`; }); }
+  catch (e) { console.warn(e); }
+  G.world = createMap(scene, Q);
+  createSky(scene, renderer, Q);
+  G.nav = new Nav(G.world);
+  G.effects = new Effects(scene);
+  G.grenades = new Grenades(G);
+  G.audio = new AudioSys(); G.audio.volume = settings.vol;
+  G.hud = new Hud(G);
+  G.input = new Input(G);
+  G.net = new Net(G);
+  G.game = new Game(G);
+  setupMenu();
+  setupLobby();
+  renderer.compile(scene, camera);
+  $('loading').classList.add('hidden');
+  requestAnimationFrame(loop);
+}
+
+// ---------- menü ----------
+let tab = 'solo';
+function setupMenu() {
+  document.querySelectorAll('.seg').forEach(seg => {
+    const key = seg.dataset.key;
+    const refresh = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(settings[key]) === b.dataset.v));
+    seg.querySelectorAll('button').forEach(b => b.onclick = () => {
+      const v = b.dataset.v;
+      const old = settings[key];
+      settings[key] = v === 'true' ? true : v === 'false' ? false : /^[\d.]+$/.test(v) ? +v : v;
+      save(); refresh();
+      if ((key === 'quality' || key === 'control') && old !== settings[key]) {
+        if (G.net.role) { loadMsg.textContent = 'Bu ayar sayfa yenilenince uygulanır.'; return; }
+        loadMsg.textContent = 'Ayar uygulanıyor…'; setTimeout(() => location.reload(), 150);
+      }
+      if (key === 'touchSize') applyTouchSize();
+      if (G.net.isHost && ['difficulty', 'teamSize', 'roundsToWin'].includes(key)) pushHostSettings();
+    });
+    refresh();
+  });
+  const ranges = [['sens', 'sens-v', 'sens', v => v.toFixed(1)], ['sens2', 'sens-v2', 'sens', v => v.toFixed(1)],
+    ['tsens', 'tsens-v', 'touchSens', v => v.toFixed(2)], ['tsens2', 'tsens-v2', 'touchSens', v => v.toFixed(2)], ['vol', 'vol-v', 'vol', v => Math.round(v * 100) + '%']];
+  const sync = () => { for (const [id, lbl, key, fmt] of ranges) { $(id).value = settings[key]; $(lbl).textContent = fmt(settings[key]); } };
+  for (const [id, , key] of ranges) $(id).oninput = () => { settings[key] = +$(id).value; save(); sync(); if (key === 'vol') G.audio.setVolume(settings.vol); };
+  sync();
+  if (touchMode) { document.body.classList.add('touch'); G.input.setupTouch(); }
+  applyTouchSize();
+
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  $('play').onclick = () => { if (tab === 'mp') { if (G.net.isHost) startGame(); } else startGame(); };
+  $('resume').onclick = () => { pause(false); lock(); };
+  $('quit').onclick = () => toMenu(false);
+  $('again').onclick = () => { $('over').classList.add('hidden'); startGame(); };
+  $('over-menu').onclick = () => { $('over').classList.add('hidden'); toMenu(false); };
+  $('over-lobby').onclick = () => { $('over').classList.add('hidden'); hostToLobby(); };
+  renderer.domElement.addEventListener('click', () => { if (inGame() && !G.paused && !G.hud.buyOpen) lock(); });
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && inGame() && !G.hud.buyOpen && !G.ignoreUnlock && !touchMode) pause(true);
+    G.ignoreUnlock = false;
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && inGame()) pause(true); });
+}
+
+function applyTouchSize() { $('touch').style.setProperty('--ts', settings.touchSize || 1); }
+
+function setTab(t) {
+  tab = t;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $('tab-solo').classList.toggle('hidden', t !== 'solo');
+  $('tab-mp').classList.toggle('hidden', t !== 'mp');
+  refreshPlayButton();
+}
+
+function refreshPlayButton() {
+  const play = $('play');
+  if (tab === 'solo') { play.classList.remove('hidden'); play.disabled = !!G.net.role; play.textContent = 'OYNA'; $('shared-opts').classList.remove('locked'); return; }
+  if (G.net.isHost) { play.classList.remove('hidden'); play.disabled = false; play.textContent = 'MAÇI BAŞLAT'; $('shared-opts').classList.remove('locked'); }
+  else { play.classList.add('hidden'); $('shared-opts').classList.toggle('locked', G.net.isClient); }
+}
+
+// ---------- lobi ----------
+function mpStatus(text, err) { const s = $('mp-status'); s.textContent = text || ''; s.classList.toggle('err', !!err); }
+function myName() { const n = ($('mp-name').value || '').trim(); return n || 'Oyuncu' + (Math.random() * 90 + 10 | 0); }
+
+function setupLobby() {
+  const net = G.net;
+  $('mp-name').value = settings.name || '';
+  $('mp-name').oninput = () => { settings.name = $('mp-name').value.trim(); save(); };
+  const code = new URLSearchParams(location.search).get('oda');
+  if (code) { setTab('mp'); $('mp-code').value = code.toUpperCase(); }
+
+  net.on.status = (t, err) => mpStatus(t, err);
+  net.on.lobby = lobby => renderLobby(lobby);
+  net.on.start = m => startClientGame(m);
+  net.on.closed = reason => { toMenu(false, true); setTab('mp'); mpStatus(reason, true); };
+  G.onToLobby = () => { toMenu(true); setTab('mp'); mpStatus('Lobiye dönüldü — host yeni maçı başlatacak'); };
+
+  $('mp-host').onclick = async () => {
+    G.audio.init();
+    const name = myName(); settings.name = name; $('mp-name').value = name; save();
+    mpStatus('Oda kuruluyor…');
+    try {
+      await net.host(name, settings.team);
+      showLobby(true);
+      pushHostSettings();
+      mpStatus('Arkadaşlarına oda kodunu ver. Herkes gelince MAÇI BAŞLAT.');
+    } catch (e) { mpStatus('Oda kurulamadı: ' + (e.message || e.type || e) + ' — internet bağlantını kontrol et.', true); net.leave(); }
+    refreshPlayButton();
+  };
+  $('mp-join').onclick = async () => {
+    G.audio.init();
+    const c = $('mp-code').value.trim().toUpperCase();
+    if (c.length !== 4) { mpStatus('4 karakterlik oda kodunu yaz', true); return; }
+    const name = myName(); settings.name = name; $('mp-name').value = name; save();
+    mpStatus('Bağlanılıyor…');
+    try { await net.join(c, name); showLobby(true); mpStatus('Bağlandın! Host maçı başlatınca oyun açılacak.'); }
+    catch (e) { mpStatus(e.message || 'Bağlanılamadı', true); }
+    refreshPlayButton();
+  };
+  $('mp-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('mp-join').click(); });
+  $('mp-leave').onclick = () => { net.leave(); showLobby(false); mpStatus('Odadan çıktın'); refreshPlayButton(); };
+  $('mp-share').onclick = () => {
+    const url = location.origin + location.pathname + '?oda=' + net.code;
+    const done = () => mpStatus('Link kopyalandı: ' + url);
+    if (navigator.share && touchMode) navigator.share({ title: 'STRIKE OPS', text: `Odama gel! Kod: ${net.code}`, url }).catch(() => {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, () => mpStatus(url));
+    else mpStatus(url);
+  };
+  document.querySelectorAll('.jointeam').forEach(b => b.onclick = () => {
+    const team = b.dataset.team;
+    if (net.isHost) { settings.team = team; save(); net.setHostTeam(team); }
+    else net.setTeam(team);
+  });
+}
+
+function showLobby(on) {
+  $('mp-lobby').classList.toggle('hidden', !on);
+  $('mp-join-box').classList.toggle('hidden', on);
+  $('mp-name').disabled = on;
+  if (on) renderLobby(G.net.lobby);
+}
+
+function pushHostSettings() {
+  G.net.setSettings({ difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin });
+}
+
+function renderLobby(lobby) {
+  const net = G.net;
+  $('lobby-code').textContent = net.code || '----';
+  const st = lobby.settings || {};
+  const size = st.teamSize || settings.teamSize;
+  for (const team of ['T', 'CT']) {
+    const pl = lobby.players.filter(p => p.team === team);
+    const bots = Math.max(0, size - pl.length);
+    $('lobby-' + team).innerHTML = pl.map(p => `<div class="pl ${p.id === net.myId ? 'me' : ''}">${escapeHtml(p.name)} ${p.host ? '<small>(host)</small>' : ''}</div>`).join('')
+      + (bots ? `<div class="bots">+ ${bots} bot</div>` : '');
+  }
+  const diffName = { easy: 'Kolay', normal: 'Normal', hard: 'Zor' }[st.difficulty] || '';
+  $('lobby-info').textContent = `${lobby.players.length} oyuncu · ${size}v${size} · ${st.roundsToWin || '?'} raunt · botlar ${diffName}` + (net.isClient ? ' — ayarları host belirler' : '');
+  if (net.isClient) {
+    // istemci ekranında hostun ayarlarını göster
+    for (const k of ['difficulty', 'teamSize', 'roundsToWin']) {
+      const seg = document.querySelector(`.seg[data-key="${k}"]`);
+      if (seg && st[k] !== undefined) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(st[k]) === b.dataset.v));
+    }
+  }
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+const inGame = () => G.game && G.game.state !== 'menu' && G.game.state !== 'over';
+
+function lock() {
+  if (touchMode) return;
+  const el = renderer.domElement;
+  const fail = () => { if (inGame() && !document.pointerLockElement) G.hud.notice('Devam etmek için ekrana tıkla', 3); };
+  try {
+    const p = el.requestPointerLock({ unadjustedMovement: true });
+    if (p && p.catch) p.catch(() => { try { const q = el.requestPointerLock(); if (q && q.catch) q.catch(fail); } catch (e) { fail(); } });
+  } catch (e) { try { el.requestPointerLock(); } catch (e2) { fail(); } }
+}
+
+function enterGameUI() {
+  $('menu').classList.add('hidden');
+  $('pause').classList.add('hidden');
+  $('over').classList.add('hidden');
+  G.hud.show(true);
+  if (touchMode) {
+    $('touch').classList.remove('hidden');
+    const de = document.documentElement;
+    try { const f = de.requestFullscreen || de.webkitRequestFullscreen; if (f && !document.fullscreenElement) f.call(de); } catch (e) { /* */ }
+  }
+  G.input.reset();
+  G.paused = false;
+}
+
+function startGame() {
+  G.audio.init();
+  G.audio.setVolume(settings.vol);
+  const net = G.net;
+  const opts = { team: settings.team, difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin };
+  if (net.isHost) {
+    const me = net.lobby.players.find(p => p.id === 0);
+    opts.team = me ? me.team : settings.team;
+    opts.name = settings.name || 'Host';
+    opts.humans = net.lobby.players.filter(p => p.id !== 0).map(p => ({ id: p.id, name: p.name, team: p.team }));
+    for (const team of ['T', 'CT']) opts.teamSize = Math.max(opts.teamSize, net.lobby.players.filter(p => p.team === team).length);
+  }
+  enterGameUI();
+  G.time = 0;
+  G.game.startMatch(opts);
+  lock();
+}
+
+function startClientGame(m) {
+  G.audio.setVolume(settings.vol);
+  enterGameUI();
+  G.game.startClient(m);
+  if (!touchMode) {
+    // tarayıcı fare kilidi için tıklama ister
+    G.paused = true;
+    $('pause-title').textContent = 'Maç başladı!';
+    $('resume').textContent = 'Oyuna gir';
+    $('pause-note').classList.add('hidden');
+    $('pause').classList.remove('hidden');
+  }
+}
+
+function pause(on) {
+  if (!inGame()) return;
+  if (on && G.hud.buyOpen) G.hud.toggleBuy(false);
+  G.paused = on;
+  $('pause-title').textContent = 'Duraklatıldı';
+  $('resume').textContent = 'Devam et';
+  $('pause-note').classList.toggle('hidden', !G.net.role);
+  $('quit').textContent = G.net.role ? (G.net.isHost ? 'Maçı bitir (odayı kapat)' : 'Maçtan ayrıl') : 'Ana menüye dön';
+  $('pause').classList.toggle('hidden', !on);
+  G.input.reset();
+  if (on && document.pointerLockElement) { G.ignoreUnlock = true; document.exitPointerLock(); }
+}
+G.pause = pause;
+
+// keepRoom: çok oyunculuda odada kal (lobiye dön)
+function toMenu(keepRoom, silent) {
+  G.paused = false;
+  $('pause').classList.add('hidden');
+  $('over').classList.add('hidden');
+  $('touch').classList.add('hidden');
+  G.hud.show(false);
+  G.hud.scoreboard(false);
+  if (G.hud.buyOpen) G.hud.toggleBuy(false);
+  G.game.clearChars();
+  G.game.state = 'menu';
+  G.game.bombMesh.visible = false;
+  G.effects.clear(); G.grenades.clear();
+  $('menu').classList.remove('hidden');
+  if (!keepRoom && G.net.role) { G.net.leave(); showLobby(false); if (!silent) mpStatus(''); }
+  else if (keepRoom && G.net.role) { showLobby(true); setTab('mp'); }
+  refreshPlayButton();
+  if (document.pointerLockElement) { G.ignoreUnlock = true; document.exitPointerLock(); }
+}
+
+function hostToLobby() {
+  G.net.emit({ e: 'tolobby' });
+  G.net.endMatch();
+  toMenu(true);
+  mpStatus('Lobidesin. Yeni oyuncular katılabilir.');
+}
+
+G.onBuyMenu = open => {
+  if (touchMode) return;
+  if (open) { if (document.pointerLockElement) { G.ignoreUnlock = true; document.exitPointerLock(); } }
+  else lock();
+};
+G.onMatchOver = () => {
+  G.hud.scoreboard(false);
+  if (document.pointerLockElement) { G.ignoreUnlock = true; document.exitPointerLock(); }
+};
+
+// ---------- döngü ----------
+let last = performance.now();
+let menuAng = 0;
+const tmpF = new THREE.Vector3();
+const EMPTY = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, fire: false, firePressed: false, alt: false, altPressed: false, jumpPressed: false, crouch: false, walk: false, reloadPressed: false, use: false, slot: null, gtype: null, lastPressed: false, wheel: 0, buyPressed: false, scoreboard: false };
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  const game = G.game;
+
+  if (game.state === 'menu') {
+    menuAng += dt * 0.05;
+    const cx = G.world.size.x / 2, cz = G.world.size.z / 2;
+    camera.position.set(cx + Math.cos(menuAng) * 58, 34, cz + Math.sin(menuAng) * 50);
+    camera.lookAt(cx, 0, cz);
+    if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
+    G.net.tick(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // Çok oyunculuda oyun duraklatılamaz: menü açıkken bile simülasyon sürer
+  const simulate = !G.paused || !!G.net.role;
+  if (simulate) {
+    G.time += dt;
+    let inp = G.input.frame();
+    if (G.paused) inp = { ...EMPTY };
+    if (inp.buyPressed) G.hud.toggleBuy();
+    if (G.hud.buyOpen) { inp.fire = inp.firePressed = inp.alt = inp.altPressed = false; if (!touchMode) { inp.lookX = inp.lookY = 0; } inp.slot = null; inp.gtype = null; inp.wheel = 0; }
+    if (game.state !== 'over') {
+      game.update(dt, inp);
+      G.grenades.update(dt);
+    }
+    G.net.tick(dt);
+    G.effects.update(dt);
+    if (game.player) {
+      game.player.updateCamera(camera, dt);
+      if (shakeAmt > 0.001) {
+        camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.12;
+        camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.12;
+        camera.rotation.z += (Math.random() - 0.5) * shakeAmt * 0.03;
+        shakeAmt *= Math.exp(-dt * 5);
+      }
+      camera.getWorldDirection(tmpF);
+      G.audio.setListener(camera.position, tmpF);
+      G.hud.scoreboard(inp.scoreboard);
+      G.hud.update(dt);
+    }
+  }
+
+  renderer.render(scene, camera);
+  const p = game.player;
+  if (p && p.alive && p.vm && p.vm.visible) {
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(vmScene, vmCamera);
+    renderer.autoClear = true;
+  }
+}
+
+init();

@@ -1,0 +1,121 @@
+# STRIKE OPS — de_kumtepe
+
+Tarayıcıda çalışan, CS:GO tarzı birinci şahıs nişancı oyunu:
+- **Botlara karşı** 1v1'den 5v5'e maç
+- **Çok oyunculu**: oda kodu ile arkadaşlarınla oyna. Boş yerleri botlar doldurur.
+- Bomba kurma ve imha etme, ekonomi, satın alma menüsü, sprey deseni, HE/flaş/sis bombaları, radar, skor tablosu
+- **Tablet desteği**: kayan joystick, sürükleyerek nişan alma, silah çubuğu, nişan yardımı, isteğe bağlı otomatik ateş
+
+Build adımı yok. Bu klasörün içeriğini bir GitHub reposunun köküne koyup GitHub Pages'i açman yeterli.
+
+---
+
+## GitHub Codespaces ile yükleme
+
+1. GitHub'da yeni bir repo aç (örn. `strike-ops`). "Add a README" kutusunu işaretle, böylece repo boş kalmaz.
+2. Repo sayfasında **Code → Codespaces → Create codespace on main**.
+3. `strike-ops.zip` dosyasını Codespace'in sol taraftaki dosya listesine sürükle.
+4. Alttaki terminale şunları yapıştır:
+
+```bash
+unzip -o strike-ops.zip && rm strike-ops.zip
+git add -A
+git commit -m "STRIKE OPS: çok oyunculu + tablet kontrolleri"
+git push
+```
+
+5. GitHub Pages'i aç: repo → **Settings → Pages** → Source: `Deploy from a branch`, Branch: `main` / `(root)` → **Save**.
+   Ya da Codespaces terminalinden:
+
+```bash
+gh api -X POST "repos/$GITHUB_REPOSITORY/pages" -f "source[branch]=main" -f "source[path]=/"
+```
+
+   (Bu komut yetki hatası verirse Settings ekranından aç, sonuç aynı.)
+
+6. 1–2 dakika sonra oyun açılır: `https://KULLANICI_ADIN.github.io/strike-ops/`
+
+**Güncelleme yaparken** yeni zip'i yine köke at, aynı 3 git komutunu çalıştır.
+
+**Codespaces içinde denemek için:**
+
+```bash
+python3 -m http.server 8000
+```
+
+Sonra alttaki **Ports** sekmesinden 8000 numaralı portu tarayıcıda aç.
+
+---
+
+## Çok oyunculu nasıl oynanır?
+
+1. Bir kişi **Çok oyunculu → ODA KUR** der. Ekranda 4 harfli bir oda kodu çıkar (örn. `KX7Q`).
+2. Diğerleri aynı siteyi açar, **Çok oyunculu** sekmesinde kodu yazıp **KATIL**'a basar.
+   "Linki kopyala" ile `...?oda=KX7Q` linkini de gönderebilirsin, açan kişide kod hazır gelir.
+3. Herkes lobide **T'ye geç / CT'ye geç** ile takımını seçer.
+4. Host (odayı kuran) bot zorluğunu, takım boyutunu ve raunt sayısını seçip **MAÇI BAŞLAT**'a basar. Boş yerleri botlar doldurur.
+
+Teknik notlar:
+- Bağlantı WebRTC ile doğrudan cihazlar arasında kurulur. İlk tanışma için ücretsiz PeerJS sunucusu (0.peerjs.com) kullanılır, ayrıca sunucu kurman gerekmez.
+- Maçı **host'un cihazı yönetir** (botlar, raunt, hasar). Host'un ekranı açık ve sekme önde kalmalı. Uygulamayı arka plana atarsa oyun herkes için donar.
+- En sorunsuz bağlantı aynı Wi-Fi'de olur. Farklı ağlarda da genelde çalışır, ama bazı mobil operatör ağlarında bağlantı kurulamayabilir. O durumda `js/net-config.js` dosyasına bir TURN sunucusu eklenebilir.
+- Oda en fazla 10 kişiliktir (host + 9). Maç devam ederken yeni oyuncu katılamaz. Host maç sonunda **Lobiye dön** derse yeni gelenler katılabilir.
+
+## Kontroller
+
+**Klavye + fare**
+
+| Tuş | İşlev |
+|---|---|
+| WASD | Hareket |
+| Fare | Nişan (oyuna tıklayınca fare kilitlenir) |
+| Sol tık | Ateş |
+| Sağ tık | AWP dürbünü / bıçakta ağır darbe / bombada yakın atış |
+| Boşluk | Zıpla (havada eğilirsen daha yükseğe çıkarsın) |
+| C (Mac'te Ctrl da olur) | Eğil |
+| Shift | Yürü (ayak sesi çıkarmaz) |
+| R | Şarjör değiştir |
+| 1 / 2 / 3 / 4 / 5 | Ana silah / tabanca / bıçak / bombalar / C4 |
+| Q | Son kullanılan silah |
+| E (basılı tut) | Bomba kur (T) / imha et (CT) |
+| B | Satın alma menüsü (menüdeyken rakam tuşlarıyla da alınır) |
+| Tab | Skor tablosu |
+| Esc | Duraklat |
+
+**Tablet / telefon** (otomatik açılır; Ayarlar → Kontrol'den değiştirilebilir)
+- **Sol yarı**: dokunduğun yerde joystick açılır. Hafif itersen sessiz yürürsün.
+- **Sağ yarı**: sürükleyerek nişan al. ATEŞ tuşuna basılı tutarken de sürükleyebilirsin.
+- **Alt çubuk**: silaha veya bombaya dokunarak değiştir.
+- **E**: bomba kurulabilecek ya da imha edilebilecek yerde kırmızı parlar ("KUR" / "İMHA"). Basılı tut.
+- **İkinci tuş**: silaha göre değişir (AWP'de DÜRBÜN, bıçakta AĞIR, bombada YAKIN atış).
+- **Ayarlar**: dokunmatik hassasiyet, tuş boyutu, nişan yardımı (düşmanın üstünde nişan yavaşlar), otomatik ateş.
+- iPad'e klavye ve fare bağlıysa **Ayarlar → Kontrol → Klavye + fare** seç.
+
+## Dosya yapısı
+
+```
+index.html            Oyun sayfası ve arayüz
+css/style.css         HUD, menü, lobi ve dokunmatik stilleri
+js/config.js          TÜM sayılar: silah hasarları, fiyatlar, süreler, bot zorlukları
+js/net-config.js      Çok oyunculu bağlantı ayarları (STUN/TURN, paket hızı)
+js/assets-config.js   İsteğe bağlı 3D model / ses dosyaları
+js/map.js             Harita (ASCII ızgara, kolayca düzenlenir)
+js/game.js            Raunt, ekonomi, bomba, takım stratejisi, ağ senkronu
+js/net.js             Oda kurma / katılma (PeerJS)
+js/netchars.js        Ağdaki oyuncuların temsilleri
+js/bots.js            Bot yapay zekâsı
+js/player.js          Oyuncu hareketi, silahlar, nişan yardımı
+js/input.js           Klavye, fare ve dokunmatik girişler
+lib/                  Three.js ve PeerJS (yerel kopya)
+models/               Kendi .glb modellerin için (bkz. models/README.md)
+```
+
+## Haritayı değiştirmek
+
+`js/map.js` içindeki `GRID` dizisi haritanın kendisi. Her karakter 2×2 metrelik bir hücre:
+`#` duvar, `.` zemin, `a`/`b` bomba bölgeleri, `t`/`k` doğma noktaları, `c`/`C` sandık, `o` varil, `1 2 3` merdiven/platform yükseklikleri.
+Botlar yolu otomatik bulur.
+
+## Model ve ses eklemek
+
+Oyun hiçbir dosya olmadan çalışır. Gerçek modeller eklemek istersen `models/README.md` dosyasına bak.

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14120f">
+<title>STRIKE OPS — de_kumtepe</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22none%22 stroke=%22%23f2b33d%22 stroke-width=%222%22/%3E%3Ccircle cx=%228%22 cy=%228%22 r=%221.5%22 fill=%22%23f2b33d%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script src="lib/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }
+</script>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <canvas id="radar" width="200" height="160"></canvas>
+  <div id="topbar">
+    <div class="alive t" id="alive-t"></div>
+    <div class="score t" id="score-t">0</div>
+    <div id="timer">1:55</div>
+    <div class="score ct" id="score-ct">0</div>
+    <div class="alive ct" id="alive-ct"></div>
+  </div>
+  <div id="round-label"></div>
+  <div id="killfeed"></div>
+  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
+  <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+  <div id="big-msg"></div>
+  <div id="notice"></div>
+  <div id="progress"><div id="progress-label"></div><div id="progress-bar"><div id="progress-fill"></div></div></div>
+  <div id="bottom-left">
+    <div id="money">$800</div>
+    <div class="vitals">
+      <div class="stat"><svg viewBox="0 0 24 24"><path d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z"/></svg><span id="hp">100</span></div>
+      <div class="stat"><svg viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 9.5-8 11-4.5-1.5-8-6-8-11V5z"/></svg><span id="armor">0</span><b id="helmet">H</b></div>
+    </div>
+    <div id="hpbar"><div id="hpfill"></div></div>
+  </div>
+  <div id="bottom-right">
+    <div id="inv"></div>
+    <div id="weapon-name"></div>
+    <div id="ammo"><span id="mag">30</span><span id="reserve">/ 90</span></div>
+  </div>
+  <div id="bomb-icon" class="hidden">C4</div>
+  <div id="kit-icon" class="hidden">KİT</div>
+  <div id="spectate" class="hidden"></div>
+  <div id="dmg-dir"></div>
+  <div id="buyhint" class="hidden">B — Satın al</div>
+  <div id="netinfo" class="hidden"></div>
+</div>
+<div id="scope" class="hidden"><div class="lens"></div><i class="h"></i><i class="v"></i></div>
+<div id="hurt"></div>
+<div id="flash"></div>
+
+<!-- ============ SATIN ALMA ============ -->
+<div id="buymenu" class="hidden">
+  <div class="buy-head"><h2>Satın Al</h2><span id="buy-money">$0</span><button id="buy-close">Kapat (B)</button></div>
+  <div id="buy-items"></div>
+  <div id="buy-msg"></div>
+</div>
+
+<!-- ============ SKOR TABLOSU ============ -->
+<div id="scoreboard" class="hidden"></div>
+
+<!-- ============ ANA MENÜ ============ -->
+<div id="menu">
+  <div class="menu-panel">
+    <div class="logo"><span>STRIKE</span>OPS</div>
+    <div class="mapname">de_kumtepe</div>
+
+    <div class="tabs">
+      <button data-tab="solo" class="on">Botlara karşı</button>
+      <button data-tab="mp">Çok oyunculu</button>
+    </div>
+
+    <!-- TEK OYUNCULU -->
+    <div class="tab" id="tab-solo">
+      <div class="row"><label>Takım</label>
+        <div class="seg" data-key="team"><button data-v="T">Terörist (T)</button><button data-v="CT">Anti-Terör (CT)</button></div></div>
+    </div>
+
+    <!-- ÇOK OYUNCULU -->
+    <div class="tab hidden" id="tab-mp">
+      <div class="row"><label>Adın</label><input id="mp-name" maxlength="16" placeholder="Oyuncu adı" autocomplete="off"></div>
+      <div id="mp-join-box">
+        <button id="mp-host" class="big">ODA KUR</button>
+        <div class="join-row"><input id="mp-code" maxlength="4" placeholder="KOD" autocomplete="off" autocapitalize="characters"><button id="mp-join">KATIL</button></div>
+      </div>
+      <div id="mp-lobby" class="hidden">
+        <div class="lobby-code">Oda kodu <b id="lobby-code">----</b> <button id="mp-share" class="mini">Linki kopyala</button></div>
+        <div class="lobby-teams">
+          <div class="lt T"><h4>Teröristler</h4><div id="lobby-T"></div><button data-team="T" class="mini jointeam">T'ye geç</button></div>
+          <div class="lt CT"><h4>Anti-Terör</h4><div id="lobby-CT"></div><button data-team="CT" class="mini jointeam">CT'ye geç</button></div>
+        </div>
+        <div id="lobby-info"></div>
+        <button id="mp-leave" class="ghost mini">Odadan çık</button>
+      </div>
+      <div id="mp-status"></div>
+    </div>
+
+    <div id="shared-opts">
+      <div class="row"><label>Bot zorluğu</label>
+        <div class="seg" data-key="difficulty"><button data-v="easy">Kolay</button><button data-v="normal">Normal</button><button data-v="hard">Zor</button></div></div>
+      <div class="row"><label>Takım boyutu <small>(boş yerler botla dolar)</small></label>
+        <div class="seg" data-key="teamSize"><button data-v="1">1v1</button><button data-v="2">2v2</button><button data-v="3">3v3</button><button data-v="4">4v4</button><button data-v="5">5v5</button></div></div>
+      <div class="row"><label>Kazanmak için</label>
+        <div class="seg" data-key="roundsToWin"><button data-v="5">5 raunt</button><button data-v="8">8 raunt</button><button data-v="13">13 raunt</button></div></div>
+    </div>
+
+    <details class="settings">
+      <summary>Ayarlar</summary>
+      <div class="row"><label>Grafik</label>
+        <div class="seg" data-key="quality"><button data-v="low">Düşük</button><button data-v="medium">Orta</button><button data-v="high">Yüksek</button></div></div>
+      <div class="row"><label>Kontrol</label>
+        <div class="seg" data-key="control"><button data-v="auto">Otomatik</button><button data-v="touch">Dokunmatik</button><button data-v="kbm">Klavye + fare</button></div></div>
+      <div class="row"><label>Fare hassasiyeti <b id="sens-v"></b></label><input type="range" id="sens" min="0.3" max="6" step="0.1"></div>
+      <div class="row touch-only"><label>Dokunmatik hassasiyet <b id="tsens-v"></b></label><input type="range" id="tsens" min="0.3" max="3" step="0.05"></div>
+      <div class="row touch-only"><label>Tuş boyutu</label>
+        <div class="seg" data-key="touchSize"><button data-v="0.85">Küçük</button><button data-v="1">Orta</button><button data-v="1.2">Büyük</button></div></div>
+      <div class="row touch-only"><label>Nişan yardımı <small>(düşman üstünde nişan yavaşlar)</small></label>
+        <div class="seg" data-key="aimAssist"><button data-v="true">Açık</button><button data-v="false">Kapalı</button></div></div>
+      <div class="row touch-only"><label>Otomatik ateş <small>(nişangah düşmandayken)</small></label>
+        <div class="seg" data-key="autoFire"><button data-v="true">Açık</button><button data-v="false">Kapalı</button></div></div>
+      <div class="row"><label>Ses <b id="vol-v"></b></label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
+    </details>
+
+    <button id="play">OYNA</button>
+    <div id="load-msg"></div>
+  </div>
+  <div class="controls">
+    <h3>Kontroller</h3>
+    <div class="desk">
+      <p><b>WASD</b> hareket · <b>Fare</b> nişan · <b>Sol tık</b> ateş · <b>Sağ tık</b> dürbün / ağır bıçak / yakın atış</p>
+      <p><b>Boşluk</b> zıpla · <b>C</b> / <b>Ctrl</b> eğil · <b>Shift</b> yürü (sessiz) · <b>R</b> şarjör</p>
+      <p><b>1–5</b> silahlar · <b>Q</b> son silah · <b>Tekerlek</b> silah değiştir · <b>4</b> bombalar arasında gez</p>
+      <p><b>E</b> bomba kur / imha et (basılı tut) · <b>B</b> satın al · <b>Tab</b> skor · <b>Esc</b> duraklat</p>
+    </div>
+    <div class="touch-info">
+      <p><b>Sol yarı:</b> dokunduğun yerde joystick açılır (hafif itersen sessiz yürürsün).</p>
+      <p><b>Sağ yarı:</b> sürükleyerek nişan al. <b>ATEŞ</b> tuşuna basılıyken de sürükleyebilirsin.</p>
+      <p><b>Alt çubuk:</b> silaha dokunarak değiştir. <b>E</b> tuşu bomba kurulabilecek yerde parlar.</p>
+    </div>
+    <p class="tip">CS mantığı: koşarken ateş etme — dur, sonra vur. Spreyde nişanı aşağı çek.</p>
+  </div>
+</div>
+
+<!-- ============ DURAKLAT ============ -->
+<div id="pause" class="hidden">
+  <div class="pause-box">
+    <h2 id="pause-title">Duraklatıldı</h2>
+    <p id="pause-note" class="hidden">Çok oyunculu maç arka planda devam ediyor.</p>
+    <button id="resume">Devam et</button>
+    <div class="row desk-only"><label>Fare hassasiyeti <b id="sens-v2"></b></label><input type="range" id="sens2" min="0.3" max="6" step="0.1"></div>
+    <div class="row touch-only"><label>Dokunmatik hassasiyet <b id="tsens-v2"></b></label><input type="range" id="tsens2" min="0.3" max="3" step="0.05"></div>
+    <button id="quit" class="ghost">Ana menüye dön</button>
+  </div>
+</div>
+
+<!-- ============ MAÇ SONU ============ -->
+<div id="over" class="hidden">
+  <div class="pause-box">
+    <h2 id="over-title"></h2>
+    <div id="over-score"></div>
+    <div id="over-table"></div>
+    <p id="over-wait" class="hidden">Host yeni maç başlatırsa otomatik katılırsın.</p>
+    <button id="again">Tekrar oyna</button>
+    <button id="over-lobby" class="ghost hidden">Lobiye dön</button>
+    <button id="over-menu" class="ghost">Ana menü</button>
+  </div>
+</div>
+
+<!-- ============ DOKUNMATİK ============ -->
+<div id="touch" class="hidden">
+  <div id="joy-zone"></div>
+  <div id="look-zone"></div>
+  <div id="joy"><div id="joy-knob"></div></div>
+  <button class="tb" id="t-fire">ATEŞ</button>
+  <button class="tb sm hidden" id="t-alt">DÜRBÜN</button>
+  <button class="tb sm" id="t-jump">ZIPLA</button>
+  <button class="tb sm" id="t-crouch">EĞİL</button>
+  <button class="tb sm" id="t-reload">R</button>
+  <button class="tb sm" id="t-use">E</button>
+  <div id="t-weapons"></div>
+  <div id="t-top">
+    <button class="tb xs" id="t-buy">SATIN AL</button>
+    <button class="tb xs" id="t-score">SKOR</button>
+    <button class="tb xs" id="t-pause">II</button>
+  </div>
+</div>
+
+<div id="loading">Yükleniyor…</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
