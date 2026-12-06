@@ -25,11 +25,21 @@ export const ASSETS = {
     c4:     { url: 'models/weapons/c4.glb',     hands: { r: [0.1, -0.02, 0.03], l: [-0.1, -0.02, 0.03] }, muzzle: [0, 0, -0.06] },
   },
 
-  // Karakter modelleri (riglenmiş .glb, ör. Mixamo). Boşsa kodla çizilen askerler kullanılır.
-  // Animasyon adlarında "idle", "walk/run", "death/die" geçerse otomatik kullanılır.
+  // Karakter modelleri (iskeletli .glb + atlas dokuları). Boşsa kodla çizilen askerler kullanılır.
+  //  T  = SK_Military_Survivalist (Unreal iskeleti), CT = Special Force (Rigify iskeleti)
+  //  Animasyonlar: idle, walk, run, crouch, jump, death (CT'ye Unreal animasyonları aktarıldı)
+  //  speeds = animasyonun doğal yürüme hızı (m/s) — ayak kaymasın diye oynatma hızı buna göre ayarlanır
   characters: {
-    T:  { url: '', height: 1.8, rotY: 0 },
-    CT: { url: '', height: 1.8, rotY: 0 },
+    T:  { url: 'models/characters/t.glb',  tex: 'models/characters/t',  headY: 1.58, speeds: { walk: 1.45, run: 3.5, crouch: 1.45 } },
+    CT: { url: 'models/characters/ct.glb', tex: 'models/characters/ct', headY: 1.58, speeds: { walk: 2.4, run: 6.5, crouch: 1.42 } },
+  },
+  // Birinci şahıs kollar (T modelinin FPS kolları; CT için kollar koyu renge boyandı)
+  arms: {
+    url: 'models/characters/arms.glb', headY: 1.58, shoulder: [0, -0.28, -0.1], yaw: -0.6, scale: 1.1,
+    tex: {
+      T: 'models/characters/arms',
+      CT: { col: 'models/characters/arms_ct_col.jpg', nrm: 'models/characters/arms_nrm.jpg', orm: 'models/characters/arms_orm.jpg' },
+    },
   },
 
   // Sesler (.mp3/.ogg). Boşsa sentezlenmiş sesler kullanılır.

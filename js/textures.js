@@ -285,3 +285,47 @@ export function flashTexture() {
   x.beginPath(); x.arc(0, 0, S * 0.22, 0, 7); x.fill();
   return tex(c, { repeat: false });
 }
+
+// ---------- Fotogerçekçi harita dokuları (textures/ klasörü) ----------
+// Dosyalar yoksa harita prosedürel dokularla açılır.
+const MAP_SETS = ['ground', 'stone', 'plaster', 'concrete', 'site', 'plat', 'planks', 'crate'];
+export const MAPTEX = {};
+export async function loadMapTextures(onProgress) {
+  const loader = new THREE.TextureLoader();
+  const kinds = ['col', 'nrm', 'rgh'];
+  const total = MAP_SETS.length * kinds.length;
+  let done = 0;
+  await Promise.all(MAP_SETS.flatMap(k => kinds.map(async kind => {
+    try {
+      const t = await loader.loadAsync(`textures/${k}_${kind}.jpg`);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 8;
+      if (kind === 'col') t.colorSpace = THREE.SRGBColorSpace;
+      (MAPTEX[k] ||= {})[kind] = t;
+    } catch (e) { console.warn('Doku yüklenemedi:', k, kind); }
+    finally { onProgress && onProgress(++done / total); }
+  })));
+  for (const k of MAP_SETS) if (MAPTEX[k] && !(MAPTEX[k].col && MAPTEX[k].nrm)) delete MAPTEX[k];
+}
+
+// Büyük düz yüzeylerde dokunun tekrar ettiği belli olmasın: aynı doku iki farklı ölçekte
+// karıştırılır ve çok düşük frekanslı bir örnekle renk dalgalanması eklenir.
+export function antiTile(mat, strength = 1) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.atK = { value: strength };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float atK;')
+      .replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec4 tA = texture2D( map, vMapUv );
+  vec4 tB = texture2D( map, vMapUv * 0.371 + vec2( 0.137, 0.719 ) );
+  float nA = dot( texture2D( map, vMapUv * 0.0313 ).rgb, vec3( 0.333 ) );
+  float nB = dot( texture2D( map, vMapUv * 0.0171 + vec2( 0.5, 0.25 ) ).rgb, vec3( 0.333 ) );
+  float nd = ( nA - nB ) * 6.0;
+  vec4 tex = mix( tA, tB, smoothstep( -0.35, 0.35, nd ) );
+  tex.rgb *= 1.0 + clamp( nd, -1.0, 1.0 ) * 0.09 * atK;
+  diffuseColor *= tex;
+#endif`);
+  };
+  mat.customProgramCacheKey = () => 'antitile' + strength;
+}

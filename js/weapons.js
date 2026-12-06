@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { raycastWorld } from './physics.js';
 import { WEAPONS } from './config.js';
+import { characterMuzzle } from './models.js';
 
 const tmpO = new THREE.Vector3(), tmpD = new THREE.Vector3(), tmpE = new THREE.Vector3();
 const r2 = v => Math.round(v * 100) / 100;
@@ -29,7 +30,7 @@ export function showShotFx(G, s, e, k, n, w, tracer) {
   const def = WEAPONS[w] || {};
   const eye = s.eyePos(new THREE.Vector3());
   const f = s.forward(new THREE.Vector3());
-  const muzzle = eye.addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(s.yaw) * 0.12, -0.2, -Math.sin(s.yaw) * 0.12));
+  const muzzle = (s.model && characterMuzzle(s.model)) || eye.addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(s.yaw) * 0.12, -0.2, -Math.sin(s.yaw) * 0.12));
   const end = new THREE.Vector3(e[0], e[1], e[2]);
   if (tracer) G.effects.tracer(muzzle, end);
   if (def.sound !== 'silenced') G.effects.muzzle(muzzle, w === 'awp');

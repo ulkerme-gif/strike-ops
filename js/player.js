@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { PHYS, WEAPONS, D2R } from './config.js';
 import { Character } from './character.js';
 import { moveBody, overlapBox, raycastWorld, lineClear } from './physics.js';
-import { buildViewmodel } from './models.js';
+import { buildViewmodel, buildViewArms } from './models.js';
+import { gripKind } from './rig.js';
 import { fireBullet, knifeAttack, shotDir } from './weapons.js';
 import { flashTexture } from './textures.js';
 
@@ -12,7 +13,7 @@ const VM_BASE = {
   rifle: [0.155, -0.205, -0.3],
   awp: [0.15, -0.195, -0.32],
   smg: [0.14, -0.18, -0.34],
-  pistol: [0.115, -0.15, -0.38],
+  pistol: [0.12, -0.165, -0.47],
   knife: [0.16, -0.19, -0.41],
   grenade: [0.13, -0.15, -0.34],
   c4: [0.0, -0.2, -0.4],
@@ -82,8 +83,15 @@ export class Player extends Character {
     const id = this.weaponId();
     if (this.vmId === id && this.vm) return;
     if (this.vm) this.G.vmScene.remove(this.vm);
-    const key = id + this.team;
-    if (!this.vmCache[key]) this.vmCache[key] = buildViewmodel(id, this.team);
+    // birinci şahıs kollar (iskeletli model varsa)
+    if (this.armsTeam !== this.team) {
+      if (this.viewArms) this.G.vmScene.remove(this.viewArms);
+      this.viewArms = buildViewArms(this.team);
+      this.armsTeam = this.team;
+      if (this.viewArms) this.G.vmScene.add(this.viewArms);
+    }
+    const key = id + this.team + (this.viewArms ? 'A' : '');
+    if (!this.vmCache[key]) this.vmCache[key] = buildViewmodel(id, this.team, !this.viewArms);
     this.vm = this.vmCache[key];
     this.vmId = id;
     this.G.vmScene.add(this.vm);
@@ -389,6 +397,14 @@ export class Player extends Character {
     vm.position.set(x, y, z);
     vm.rotation.set(rx, ry, rz);
     vm.visible = !(this.def().id === 'awp' && this.scope > 0);
+    if (this.viewArms) {
+      this.viewArms.visible = vm.visible;
+      if (vm.visible) {
+        const reloadDip = this.reloadT > 0 ? Math.sin(Math.min(1, 1 - this.reloadT / (this.reloadTotal || 1)) * Math.PI) : 0;
+        const lo = reloadDip > 0 ? tmpV3.set(0, -0.09 * reloadDip, 0.06 * reloadDip) : null;
+        this.viewArms.userData.arms.solve(vm, gripKind(this.vmId), vm.userData.hands, { leftOffset: lo });
+      }
+    }
   }
 
   onHurt(dmg, attacker, dir) {

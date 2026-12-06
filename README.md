@@ -106,9 +106,12 @@ js/net.js             Oda kurma / katılma (PeerJS)
 js/netchars.js        Ağdaki oyuncuların temsilleri
 js/bots.js            Bot yapay zekâsı
 js/player.js          Oyuncu hareketi, silahlar, nişan yardımı
+js/rig.js             İskeletli karakterler: animasyon karışımı, kolların silahı tutması (IK)
 js/input.js           Klavye, fare ve dokunmatik girişler
 lib/                  Three.js ve PeerJS (yerel kopya)
-models/               Kendi .glb modellerin için (bkz. models/README.md)
+models/weapons/       Silah modelleri (.glb)
+models/characters/    T, CT ve birinci şahıs kollar (.glb + atlas dokuları)
+textures/             Harita dokuları (Poly Haven, 1K)
 ```
 
 ## Haritayı değiştirmek
@@ -135,6 +138,19 @@ Botlar yolu otomatik bulur.
 Kabza, el kundağı ve namlu noktaları `js/assets-config.js` içinde. Bir silahı değiştirmek istersen GLB'yi aynı adla değiştirmen yeterli.
 Repo herkese açık olduğu için modellerin lisanslarını (CC0 / CC-BY / ücretsiz kullanım) kontrol et.
 
-## Karakter modeli eklemek
+## Karakterler
 
-Askerler şu an kodla çiziliyor. Mixamo'dan riglenmiş T ve CT karakterleri gönderirsen onlarla değiştirilebilir (bkz. `models/README.md`).
+| Takım | Model | Not |
+|---|---|---|
+| T | SK_Military_Survivalist | gönderilen dokularla; ~11 bin üçgen |
+| CT | Special Force (Better FBX) | dokuları gelmediği için renkler kodla üretildi; ~13 bin üçgen |
+| Birinci şahıs kollar | Survivalist paketindeki FPS kolları | CT'de kollar koyu laciverte boyandı |
+
+- Animasyonlar Basic_Demo_Animations'tan: bekleme, yürüme, koşma, çömelerek yürüme, zıplama, ölme. CT'nin kendi koşu/yürüme animasyonları kullanıldı, diğerleri Unreal iskeletinden CT iskeletine aktarıldı.
+- Kollar silahı her karede **IK** ile tutuyor: sağ el kabzada, sol el el kundağında; nişan yukarı/aşağı eğilince gövde ve silah da eğiliyor.
+- Yan ve geri yürürken bacaklar hareket yönüne döner, gövde nişan yönünde kalır.
+- Special Force'un doku klasörünü (`Boots Color.jpg`, `SpecialForce-Coat-Color.jpg` vb.) gönderirsen CT'ye gerçek dokuları eklenir.
+
+## Harita dokuları
+
+`textures/` klasöründeki dokular Poly Haven'dan (CC0): kum (`dense_sand`), taş duvar (`rock_embedded_concrete_wall`), sıva (`damaged_plaster`), beton duvar (`concrete_wall_009`), bomba bölgesi zemini (`concrete_floor_worn_001`), platformlar (`wood_textured_concrete`), ahşap (`weathered_brown_planks`). Sandık dokusu tahtalardan üretildi. Dosyalar silinirse harita kodla üretilen dokulara döner.

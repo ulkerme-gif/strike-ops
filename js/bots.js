@@ -4,6 +4,7 @@ import { PHYS, WEAPONS, DIFFICULTY, D2R } from './config.js';
 import { Character } from './character.js';
 import { moveBody, lineClear } from './physics.js';
 import { fireBullet, knifeAttack, shotDir } from './weapons.js';
+import { characterMuzzle } from './models.js';
 
 const tA = new THREE.Vector3(), tB = new THREE.Vector3(), tC = new THREE.Vector3(), tD = new THREE.Vector3();
 
@@ -377,7 +378,7 @@ export class Bot extends Character {
     const dir = shotDir(this.yaw, this.pitch, 0, 0, spread, tC);
     const eye = this.eyePos(tD);
     const f = this.forward(new THREE.Vector3());
-    const muzzle = eye.clone().addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(this.yaw) * 0.12, -0.2, -Math.sin(this.yaw) * 0.12));
+    const muzzle = characterMuzzle(this.model) || eye.clone().addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(this.yaw) * 0.12, -0.2, -Math.sin(this.yaw) * 0.12));
     fireBullet(G, this, eye, dir, d, muzzle);
     this.recoil += 1; this.lastShot = G.time;
     if (d.sound !== 'silenced') G.effects.muzzle(muzzle, d.id === 'awp');

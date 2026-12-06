@@ -9,23 +9,18 @@ Oyun model olmadan da tam çalışır. Daha gerçekçi görünmesi için buraya 
 - Tek parça silah modeli yeterli. Kolları oyun kendisi ekler.
 - Az poligonlu (low-poly, 2–20 bin üçgen) modeller tarayıcıda en akıcı çalışır.
 
-**2. Karakterler** (T ve CT askerleri)
-- Riglenmiş (iskeletli) `.glb` önerilir. Animasyon adlarında `idle`, `run` veya `walk`, `death` geçerse oyun bunları otomatik oynatır.
-- Mixamo'dan (ücretsiz) karakter ve animasyon indirip Blender'da tek `.glb` dosyasında birleştirebilirsin.
+**2. Karakterler** (T ve CT askerleri) — `models/characters/`
+- İskeletli tek `.glb` + üç atlas dokusu (`_col.jpg` renk, `_nrm.jpg` normal, `_orm.jpg` AO/pürüzlülük/metal).
+- Desteklenen iskeletler: Unreal mankeni (`pelvis`, `spine_01`, `hand_r` …) ve Rigify (`DEF-spine`, `DEF-hand.R` …).
+- Animasyon adları: `idle`, `walk`, `run`, `crouch`, `jump`, `death`. Kollar silahı oyunun kendi IK kodu ile tutar, ayrı silah tutma animasyonu gerekmez.
 
 **3. Sesler** (isteğe bağlı): `.mp3` veya `.ogg` silah sesleri, patlama, bomba bip sesi.
 
 ## Nasıl bağlanır?
 
-1. Dosyayı bu klasöre koy, örneğin `models/ak47.glb`.
-2. `js/assets-config.js` dosyasında ilgili satırın `url` alanını doldur:
-   ```js
-   ak47: { url: 'models/ak47.glb', length: 0.88, rot: [0, Math.PI, 0], offset: [0, 0, 0] },
-   ```
-   - `length`: silahın metre cinsinden boyu. Model buna göre otomatik ölçeklenir.
-   - `rot`: namlu ekranın içine (-Z yönüne) bakmıyorsa burayı çevir. Genelde `[0, Math.PI, 0]` veya `[0, Math.PI / 2, 0]` olur.
-   - `offset`: kabza elin içine oturmuyorsa ince ayar.
-3. Sayfayı yenile. Yüklenemeyen modelde oyun hata vermez, prosedürel modele döner (konsolda uyarı çıkar).
+1. Dosyayı ilgili klasöre koy (`models/weapons/` veya `models/characters/`).
+2. `js/assets-config.js` dosyasında `url` alanını ve silahlar için `hands` (kabza / el kundağı) ile `muzzle` (namlu ağzı) noktalarını ayarla. Silah modeli namlusu -Z yönüne bakacak, gerçek boyutunda (metre) olmalı.
+3. Sayfayı yenile. Yüklenemeyen modelde oyun hata vermez, kodla çizilen modele döner (konsolda uyarı çıkar).
 
 ## Ücretsiz model kaynakları
 

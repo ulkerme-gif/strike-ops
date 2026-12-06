@@ -160,10 +160,17 @@ export function createMap(scene, quality) {
     return rects;
   };
 
+  const RT = TX.MAPTEX; // gerçek dokular (yüklendiyse)
+  const real = k => !!RT[k];
   const wallTx = TX.wallTextures();
-  const shadeWall = (y, n) => n[1] > 0.5 ? 0.85 : 0.6 + 0.4 * Math.min(1, y / 3.2);
-  const gBlocks = new GeoBuilder(4, shadeWall), gPlaster = new GeoBuilder(4, shadeWall);
+  const shadeWall = real('stone')
+    ? (y, n) => n[1] > 0.5 ? 0.9 : 0.72 + 0.28 * Math.min(1, y / 2.6)
+    : (y, n) => n[1] > 0.5 ? 0.85 : 0.6 + 0.4 * Math.min(1, y / 3.2);
+  const gBlocks = new GeoBuilder(real('stone') ? 2.4 : 4, shadeWall);
+  const gPlaster = new GeoBuilder(real('plaster') ? 3.6 : 4, shadeWall);
+  const gConc = new GeoBuilder(real('concrete') ? 4.5 : 4, shadeWall);
   const gLip = new GeoBuilder(2, () => 0.75);
+  const gBeam = new GeoBuilder(2.4, () => 0.8);
   const rnd = TX.rng(1234);
 
   // ---------- Duvarlar ----------
@@ -172,7 +179,7 @@ export function createMap(scene, quality) {
     const x0 = R.c * CELL, z0 = R.r * CELL, x1 = (R.c + R.w) * CELL, z1 = (R.r + R.h) * CELL;
     const outer = R.c === 0 || R.r === 0 || R.c + R.w === W || R.r + R.h === H;
     const hgt = outer ? 9 : 6.2 + Math.floor(rnd() * 3) * 0.9;
-    const gb = rnd() < 0.55 ? gBlocks : gPlaster;
+    const gb = outer && real('concrete') ? gConc : rnd() < 0.55 ? gBlocks : gPlaster;
     gb.box(x0, 0, z0, x1, hgt, z1, { ny: true });
     gLip.box(x0 - 0.08, hgt - 0.22, z0 - 0.08, x1 + 0.08, hgt + 0.06, z1 + 0.08, { ny: false });
     boxes.push({ minX: x0, minY: 0, minZ: z0, maxX: x1, maxY: hgt, maxZ: z1, kind: 'wall' });
@@ -180,45 +187,63 @@ export function createMap(scene, quality) {
   // ---------- Tavanlar / kemerler ----------
   for (const R of ROOFS) {
     const x0 = R.c0 * CELL, z0 = R.r0 * CELL, x1 = (R.c1 + 1) * CELL, z1 = (R.r1 + 1) * CELL;
-    gBlocks.box(x0, R.y0, z0, x1, R.y1, z1);
+    (real('planks') ? gBeam : gBlocks).box(x0, R.y0, z0, x1, R.y1, z1);
     boxes.push({ minX: x0, minY: R.y0, minZ: z0, maxX: x1, maxY: R.y1, maxZ: z1, kind: 'wall' });
     // ahşap kiriş detayı
-    gLip.box(x0, R.y0 - 0.25, z0 + 0.3, x1, R.y0, z0 + 0.6);
-    gLip.box(x0, R.y0 - 0.25, z1 - 0.6, x1, R.y0, z1 - 0.3);
+    gBeam.box(x0, R.y0 - 0.25, z0 + 0.3, x1, R.y0, z0 + 0.6);
+    gBeam.box(x0, R.y0 - 0.25, z1 - 0.6, x1, R.y0, z1 - 0.3);
   }
 
-  const nS = new THREE.Vector2(1, 1);
-  const wallMatB = new THREE.MeshStandardMaterial({ map: wallTx.blocks.map, normalMap: wallTx.blocks.normal, normalScale: nS, roughness: 0.92, vertexColors: true });
-  const wallMatP = new THREE.MeshStandardMaterial({ map: wallTx.plaster.map, normalMap: wallTx.plaster.normal, normalScale: nS, roughness: 0.94, vertexColors: true });
-  const lipMat = new THREE.MeshStandardMaterial({ map: wallTx.blocks.map, color: 0x9a8566, roughness: 1, vertexColors: true });
-  for (const [g, m] of [[gBlocks, wallMatB], [gPlaster, wallMatP], [gLip, lipMat]]) {
+  // Gerçek doku varsa onu, yoksa prosedürel olanı kullanan malzeme
+  const pbr = (key, fallback, opts = {}) => {
+    const t = RT[key];
+    if (t) {
+      return new THREE.MeshStandardMaterial({
+        map: t.col, normalMap: t.nrm, roughnessMap: t.rgh || null, roughness: t.rgh ? 1 : 0.9,
+        normalScale: new THREE.Vector2(opts.nrm ?? 1, opts.nrm ?? 1),
+        color: Array.isArray(opts.color) ? new THREE.Color().setRGB(...opts.color, THREE.LinearSRGBColorSpace) : new THREE.Color(opts.color ?? 0xffffff),
+        vertexColors: opts.vc ?? true,
+      });
+    }
+    return new THREE.MeshStandardMaterial({ map: fallback.map, normalMap: fallback.normal, normalScale: new THREE.Vector2(1, 1), roughness: opts.rough ?? 0.92, color: opts.fbColor ?? 0xffffff, vertexColors: opts.vc ?? true });
+  };
+  const wallMatB = pbr('stone', wallTx.blocks, { color: [1.55, 1.45, 1.35] });
+  const wallMatP = pbr('plaster', wallTx.plaster, { rough: 0.94, color: [1.12, 1.06, 0.98] });
+  const wallMatC = pbr('concrete', wallTx.blocks, { color: [1.0, 0.86, 0.66] });
+  const lipMat = pbr('concrete', wallTx.blocks, { color: 0xb8a588, fbColor: 0x9a8566, rough: 1 });
+  const beamMat = pbr('planks', TX.crateTexture(), { fbColor: 0x6b4c27, rough: 0.9 });
+  for (const [g, m] of [[gBlocks, wallMatB], [gPlaster, wallMatP], [gConc, wallMatC], [gLip, lipMat], [gBeam, beamMat]]) {
+    if (!g.p.length) continue;
     const mesh = new THREE.Mesh(g.build(), m);
     mesh.castShadow = true; mesh.receiveShadow = true;
     group.add(mesh);
   }
 
   // ---------- Zemin ----------
-  const sand = TX.sandTexture();
-  sand.map.repeat.set(W * CELL / 6, H * CELL / 6);
-  sand.normal.repeat.set(W * CELL / 6, H * CELL / 6);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), new THREE.MeshStandardMaterial({ map: sand.map, normalMap: sand.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 1 }));
+  const groundTile = real('ground') ? 4.5 : 6;
+  const sand = real('ground') ? { map: RT.ground.col, normal: RT.ground.nrm, rough: RT.ground.rgh } : TX.sandTexture();
+  for (const t of [sand.map, sand.normal, sand.rough]) if (t) t.repeat.set(W * CELL / groundTile, H * CELL / groundTile);
+  const floorMat = new THREE.MeshStandardMaterial({ color: real('ground') ? new THREE.Color().setRGB(1.12, 1.0, 0.8, THREE.LinearSRGBColorSpace) : 0xffffff, map: sand.map, normalMap: sand.normal, roughnessMap: sand.rough || null, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 1 });
+  if (real('ground')) TX.antiTile(floorMat, 1);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(W * CELL / 2, 0, H * CELL / 2);
   floor.receiveShadow = true;
   group.add(floor);
 
-  // Bomba bölgesi karoları
-  const gTile = new GeoBuilder(4, () => 1);
+  // Bomba bölgesi zemini
+  const gTile = new GeoBuilder(real('site') ? 3.5 : 4, () => 1);
   for (const R of greedy((c, r) => at(c, r) === 'a' || at(c, r) === 'b')) {
     gTile.quad([[R.c * CELL, 0.012, (R.r + R.h) * CELL], [(R.c + R.w) * CELL, 0.012, (R.r + R.h) * CELL], [(R.c + R.w) * CELL, 0.012, R.r * CELL], [R.c * CELL, 0.012, R.r * CELL]], [0, 1, 0], q => [q[0], q[2]]);
   }
-  const tileTx = TX.tileTexture();
-  const tileMesh = new THREE.Mesh(gTile.build(), new THREE.MeshStandardMaterial({ map: tileTx.map, normalMap: tileTx.normal, roughness: 0.82, vertexColors: true }));
+  const tileTx = real('site') ? null : TX.tileTexture();
+  const tileMat = real('site') ? pbr('site', null, { color: 0xd8ccb8 }) : new THREE.MeshStandardMaterial({ map: tileTx.map, normalMap: tileTx.normal, roughness: 0.82, vertexColors: true });
+  const tileMesh = new THREE.Mesh(gTile.build(), tileMat);
   tileMesh.receiveShadow = true;
   group.add(tileMesh);
 
   // ---------- Yükseltilmiş zeminler ----------
-  const gPlat = new GeoBuilder(2, (y, n) => n[1] > 0.5 ? 1 : 0.7);
+  const gPlat = new GeoBuilder(real('plat') ? 2.6 : 2, (y, n) => n[1] > 0.5 ? 1 : 0.72);
   for (const ch of ['1', '2', '3']) {
     for (const R of greedy((c, r) => at(c, r) === ch)) {
       const x0 = R.c * CELL, z0 = R.r * CELL, x1 = (R.c + R.w) * CELL, z1 = (R.r + R.h) * CELL, h = FLOOR_H[ch];
@@ -226,14 +251,15 @@ export function createMap(scene, quality) {
       boxes.push({ minX: x0, minY: 0, minZ: z0, maxX: x1, maxY: h, maxZ: z1, kind: 'floor' });
     }
   }
-  const concTx = TX.concreteTexture();
-  const platMesh = new THREE.Mesh(gPlat.build(), new THREE.MeshStandardMaterial({ map: concTx.map, normalMap: concTx.normal, roughness: 0.95, vertexColors: true }));
+  const platMat = pbr('plat', TX.concreteTexture(), { color: 0xeee2cc, rough: 0.95 });
+  const platMesh = new THREE.Mesh(gPlat.build(), platMat);
   platMesh.castShadow = true; platMesh.receiveShadow = true;
   group.add(platMesh);
 
   // ---------- Sandıklar & variller ----------
-  const crate = TX.crateTexture();
-  const crateMat = new THREE.MeshStandardMaterial({ map: crate.map, normalMap: crate.normal, roughness: 0.88 });
+  const crate = real('crate') ? { map: RT.crate.col, normal: RT.crate.nrm, rough: RT.crate.rgh } : TX.crateTexture();
+  if (real('crate')) for (const t of [crate.map, crate.normal, crate.rough]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  const crateMat = new THREE.MeshStandardMaterial({ map: crate.map, normalMap: crate.normal, roughnessMap: crate.rough || null, roughness: crate.rough ? 1 : 0.88 });
   const barrelMat = new THREE.MeshStandardMaterial({ map: TX.metalTexture('#7d2a1c'), roughness: 0.6, metalness: 0.3 });
   const barrelMat2 = new THREE.MeshStandardMaterial({ map: TX.metalTexture('#2f4f6a'), roughness: 0.6, metalness: 0.3 });
   const crateGeo = new THREE.BoxGeometry(1, 1, 1);

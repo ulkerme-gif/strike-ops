@@ -212,6 +212,10 @@ export class Character {
       this.walkPhase += dt * sp * 1.9;
       setCharacterWeapon(m, this.weaponId() === 'c4' ? 'c4' : this.weaponId());
     } else this.deathT += dt;
-    animateCharacter(m, dt, sp, this.crouch, this.pitch, this.walkPhase, !this.alive, this.deathT);
+    const st = this._st || (this._st = {});
+    st.speed = sp; st.vx = this.vel.x; st.vz = this.vel.z; st.yaw = this.yaw; st.pitch = this.pitch;
+    st.crouch = this.crouch; st.onGround = this.onGround; st.dead = !this.alive;
+    st.shotAge = this.G.time - this.lastShot; st.reloading = this.reloadT > 0;
+    animateCharacter(m, dt, sp, this.crouch, this.pitch, this.walkPhase, !this.alive, this.deathT, st);
   }
 }

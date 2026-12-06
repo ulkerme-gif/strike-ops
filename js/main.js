@@ -11,6 +11,7 @@ import { Input } from './input.js';
 import { Game } from './game.js';
 import { Net } from './net.js';
 import { loadAssets } from './models.js';
+import { loadMapTextures } from './textures.js';
 
 const touchDevice = (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0) || /iPad|iPhone|Android/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPadOS masaüstü modu
@@ -54,7 +55,7 @@ const vmRim = new THREE.DirectionalLight(0xbfd6ff, 1.2); vmRim.position.set(1.5,
   vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   vmScene.environmentIntensity = 0.55;
 }
-Object.assign(G, { scene, camera, vmScene, vmCamera });
+Object.assign(G, { scene, camera, vmScene, vmCamera, renderer, THREE });
 
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -74,8 +75,14 @@ const $ = id => document.getElementById(id);
 // ---------- kurulum ----------
 const loadMsg = $('load-msg');
 async function init() {
-  try { await loadAssets(p => { $('loading').textContent = `Modeller yükleniyor… %${Math.round(p * 100)}`; }); }
-  catch (e) { console.warn(e); }
+  let pM = 0, pT = 0;
+  const prog = () => { $('loading').textContent = `Yükleniyor… %${Math.round((pM * 0.6 + pT * 0.4) * 100)}`; };
+  try {
+    await Promise.all([
+      loadAssets(p => { pM = p; prog(); }),
+      loadMapTextures(p => { pT = p; prog(); }),
+    ]);
+  } catch (e) { console.warn(e); }
   G.world = createMap(scene, Q);
   createSky(scene, renderer, Q);
   G.nav = new Nav(G.world);

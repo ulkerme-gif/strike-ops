@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CharRig, ViewArms, gripKind } from './rig.js';
 
 // Bir grubun doğrudan çocuğu olan tüm parçaları renklerini köşe rengine yazarak TEK mesh'e birleştir
 // (karakter başına çizim çağrısı ~45'ten ~10'a iner)
@@ -218,13 +219,73 @@ export async function loadAssets(onProgress) {
   }
   for (const [team, cfg] of Object.entries(ASSETS.characters)) {
     if (!cfg.url) continue;
-    jobs.push(loader.loadAsync(cfg.url).then(gltf => {
-      loaded.characters[team] = { gltf, cfg };
+    jobs.push(Promise.all([loader.loadAsync(cfg.url), loadTexSet(cfg.tex)]).then(([gltf, mat]) => {
+      loaded.characters[team] = prepCharacter(gltf, cfg, mat);
     }).catch(e => console.warn('Karakter modeli yüklenemedi:', team, e)));
+  }
+  if (ASSETS.arms && ASSETS.arms.url) {
+    const a = ASSETS.arms;
+    jobs.push(Promise.all([loader.loadAsync(a.url), loadTexSet(a.tex.T), loadTexSet(a.tex.CT)]).then(([gltf, mT, mCT]) => {
+      loaded.arms = { gltf, cfg: a, mats: { T: mT, CT: mCT } };
+    }).catch(e => console.warn('Kol modeli yüklenemedi:', e)));
   }
   let done = 0;
   for (const j of jobs) j.then(() => onProgress && onProgress(++done / jobs.length));
   await Promise.all(jobs);
+}
+
+
+// ---------- iskeletli karakter yardımcıları ----------
+const texLoader = new THREE.TextureLoader();
+function loadTexSet(spec) {
+  if (!spec) return Promise.resolve(null);
+  // spec: 'yol/önek' (önek_col.jpg, önek_nrm.jpg, önek_orm.jpg) veya { col, nrm, orm }
+  const files = typeof spec === 'string' ? { col: spec + '_col.jpg', nrm: spec + '_nrm.jpg', orm: spec + '_orm.jpg' } : spec;
+  const ld = (url, srgb) => texLoader.loadAsync(url).then(t => { t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
+  return Promise.all([ld(files.col, true), ld(files.nrm), ld(files.orm)]).then(([col, nrm, orm]) =>
+    new THREE.MeshStandardMaterial({ map: col, normalMap: nrm, roughnessMap: orm, metalnessMap: orm, aoMap: orm, roughness: 1, metalness: 1 }));
+}
+// Ölçek ve yön: baş kemiği standart göz hizasının biraz altına gelsin, yüz -Z'ye baksın
+function fitInfo(scene, headY) {
+  scene.updateMatrixWorld(true);
+  const find = re => { let b = null; scene.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; };
+  const head = find(/^head$|^DEF-spine\.?006$/);
+  const tl = find(/^thigh_l$|^DEF-thigh\.?L$/), tr = find(/^thigh_r$|^DEF-thigh\.?R$/);
+  const p = new THREE.Vector3();
+  const hy = head ? head.getWorldPosition(p).y : 1.6;
+  const lx = tl ? tl.getWorldPosition(p).x : -1, rx = tr ? tr.getWorldPosition(p).x : 1;
+  return { scale: headY / hy, rotY: lx > rx ? Math.PI : 0 };
+}
+function prepCharacter(gltf, cfg, mat) {
+  const fit = fitInfo(gltf.scene, cfg.headY || 1.58);
+  gltf.scene.traverse(o => { if (o.isMesh) { if (mat) o.material = mat; o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+  return { gltf, cfg, fit };
+}
+
+export function hasRiggedCharacters() { return !!(loaded.characters.T || loaded.characters.CT); }
+
+// Birinci şahıs kollar (her takım için bir kez kurulur)
+export function buildViewArms(team) {
+  const L = loaded.arms; if (!L) return null;
+  const model = SkeletonUtils.clone(L.gltf.scene);
+  const mat = L.mats[team] || L.mats.T;
+  model.traverse(o => { if (o.isMesh) { if (mat) o.material = mat; o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; } });
+  const fit = fitInfo(L.gltf.scene, L.cfg.headY || 1.58);
+  const holder = new THREE.Group();
+  model.scale.setScalar(fit.scale * (L.cfg.scale || 1));
+  model.rotation.y = fit.rotY + (L.cfg.yaw || 0);
+  holder.add(model);
+  holder.updateMatrixWorld(true);
+  // omuz merkezini kameraya göre yerleştir
+  const arms = new ViewArms(model, L.cfg);
+  const R = arms.rig;
+  if (R && R.arms.l && R.arms.r) {
+    const c = R.arms.l.upper.getWorldPosition(new THREE.Vector3()).add(R.arms.r.upper.getWorldPosition(new THREE.Vector3())).multiplyScalar(0.5);
+    const want = new THREE.Vector3(...(L.cfg.shoulder || [0, -0.28, -0.1]));
+    model.position.sub(c).add(want);
+  }
+  holder.userData.arms = arms;
+  return holder;
 }
 
 export function hasModel(id) { return !!loaded.weapons[id]; }
@@ -265,7 +326,7 @@ function limb(parent, from, to, thick, m) {
   return o;
 }
 
-export function buildViewmodel(id, team) {
+export function buildViewmodel(id, team, withArms = true) {
   const root = new THREE.Group();
   const w = buildWeapon(id);
   root.add(w);
@@ -277,6 +338,13 @@ export function buildViewmodel(id, team) {
   const cuff = mat('cuff' + team, team === 'T' ? 0x5c4e36 : 0x243245, 0.9, 0);
   const gl = mat('glove2', 0x2a2622, 0.75, 0.05);
   const real = !!w.userData.real;
+  root.userData.hands = h;
+  root.userData.muzzle = w.userData.muzzle;
+  root.userData.weapon = w;
+  if (!withArms) {
+    root.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
+    return root;
+  }
   const hand = (x, y, z, rz, side) => {
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.set(-0.25, 0, rz); root.add(g);
     const palm = new THREE.Mesh(rbox(0.034, 0.075, 0.085), gl); g.add(palm);
@@ -385,35 +453,38 @@ export function buildCharacter(team) {
 function buildGLBCharacter(L, team) {
   const root = new THREE.Group();
   const model = SkeletonUtils.clone(L.gltf.scene);
-  const box = new THREE.Box3().setFromObject(model);
-  const h = box.max.y - box.min.y || 1;
-  const s = L.cfg.height / h;
-  model.scale.setScalar(s);
-  model.position.y = -box.min.y * s;
-  model.rotation.y = L.cfg.rotY || 0;
+  model.scale.setScalar(L.fit.scale);
+  model.rotation.y = L.fit.rotY;
   root.add(model);
-  const mixer = new THREE.AnimationMixer(model);
-  const clips = L.gltf.animations || [];
-  const find = re => clips.find(c => re.test(c.name));
-  const actions = {};
-  for (const [k, re] of [['idle', /idle/i], ['run', /run|walk/i], ['death', /death|die|dying/i]]) {
-    const c = find(re);
-    if (c) actions[k] = mixer.clipAction(c);
-  }
-  if (actions.death) { actions.death.setLoop(THREE.LoopOnce); actions.death.clampWhenFinished = true; }
-  let hand = null;
-  model.traverse(o => { if (o.isBone && /right.?hand|hand.?r\b|hand_r/i.test(o.name) && !hand) hand = o; if (o.isMesh) o.castShadow = true; });
-  const gunHolder = new THREE.Group();
-  if (hand) { hand.add(gunHolder); gunHolder.scale.setScalar(1 / s); }
-  else { gunHolder.position.set(0.12, 1.3, -0.35); root.add(gunHolder); }
-  root.userData = { kind: 'glb', mixer, actions, current: null, gunHolder };
+  const rig = new CharRig(model, L.gltf.animations || [], L.cfg);
+  root.add(rig.anchor);
+  root.userData = { kind: 'rig', rig, gunHolder: rig.anchor };
   return root;
 }
 
 export function setCharacterWeapon(model, id) {
-  const gh = model.userData.gunHolder;
-  if (model.userData.weaponId === id) return;
-  model.userData.weaponId = id;
+  const ud = model.userData;
+  if (ud.weaponId === id) return;
+  ud.weaponId = id;
+  if (ud.kind === 'rig') {
+    if (!id) { ud.rig.setWeapon(null); return; }
+    ud.wcache = ud.wcache || {};
+    let w = ud.wcache[id];
+    if (!w) {
+      w = buildWeapon(id);
+      const r = (w.userData.hands && w.userData.hands.r) || [0, 0, 0];
+      const inner = new THREE.Group();
+      w.position.set(-r[0], -r[1], -r[2]);
+      inner.add(w);
+      inner.userData.hands = w.userData.hands;
+      inner.userData.muzzle = w.userData.muzzle;
+      w.traverse(o => { if (o.isMesh) o.castShadow = false; });
+      ud.wcache[id] = w = inner;
+    }
+    ud.rig.setWeapon(w, gripKind(id));
+    return;
+  }
+  const gh = ud.gunHolder;
   while (gh.children.length) gh.remove(gh.children[0]);
   if (!id) return;
   const w = buildWeapon(id);
@@ -421,6 +492,14 @@ export function setCharacterWeapon(model, id) {
   w.position.set(-r[0], -r[1], -r[2]);
   w.traverse(o => { if (o.isMesh) o.castShadow = false; }); // performans: botların silahı gölge çizmez
   gh.add(w);
+}
+
+// Karakterin silah namlusunun dünya konumu (yoksa null)
+const _mz = new THREE.Vector3();
+export function characterMuzzle(model) {
+  const ud = model.userData;
+  if (ud.kind !== 'rig' || !ud.rig.muzzle || !model.visible || !ud.rig.gun || !ud.rig.gun.visible) return null;
+  return ud.rig.muzzle.getWorldPosition(_mz).clone();
 }
 
 function playGLB(ud, name) {
@@ -433,8 +512,9 @@ function playGLB(ud, name) {
 }
 
 // speed: m/s, crouch: 0..1, pitch: rad
-export function animateCharacter(model, dt, speed, crouch, pitch, phase, dead, deathT) {
+export function animateCharacter(model, dt, speed, crouch, pitch, phase, dead, deathT, st) {
   const ud = model.userData;
+  if (ud.kind === 'rig') { ud.rig.update(dt, model, st); return; }
   if (ud.kind === 'glb') {
     if (dead) { if (ud.actions.death) playGLB(ud, 'death'); else model.rotation.x = Math.min(1, deathT * 3) * Math.PI / 2; }
     else playGLB(ud, speed > 0.5 ? 'run' : 'idle');
