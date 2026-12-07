@@ -53,7 +53,8 @@ export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
   }
   const end = tmpE.copy(origin).addScaledVector(dir, hitT);
   if (muzzlePos) G.effects.tracer(muzzlePos, end);
-  const kind = hitChar ? 2 : wh ? 1 : 0;
+  const wet = !!(wh && wh.box && wh.box.kind === 'water');   // denizin görünmez duvarı: iz bırakma
+  const kind = hitChar ? 2 : (wh && !wet) ? 1 : 0;
   const normal = wh && !hitChar ? [wh.nx, wh.ny, wh.nz] : null;
 
   // ---- çok oyunculu istemci: isabeti host'a bildir ----
@@ -63,7 +64,7 @@ export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
       const head = part === 'head';
       G.hud.hitmarker(head, false);
       G.audio.hit(head, head && hitChar.helmet);
-    } else if (wh) { G.effects.impact(wh); G.audio.impact(end); }
+    } else if (wh && !wet) { G.effects.impact(wh); G.audio.impact(end); }
     G.net.send({ t: 'shot', w: def.id, e: [r2(end.x), r2(end.y), r2(end.z)], k: kind, n: normal, m: muzzlePos ? 1 : 0,
       h: hitChar ? { id: hitChar.id, p: part, d: r2(hitT) } : null, dir: [r3(dir.x), r3(dir.y), r3(dir.z)] });
     return { hitChar, part, point: end.clone() };
@@ -78,7 +79,7 @@ export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
       G.hud.hitmarker(res.headshot, res.killed);
       G.audio.hit(res.headshot, res.helmet);
     }
-  } else if (wh) {
+  } else if (wh && !wet) {
     G.effects.impact(wh);
     G.audio.impact(end);
   }

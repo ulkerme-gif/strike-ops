@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createMap, createSky } from './map.js';
+import { MAPS, mapById } from './maps/index.js';
 import { Nav } from './nav.js';
 import { Effects } from './effects.js';
 import { Grenades } from './grenades.js';
@@ -19,7 +20,7 @@ const touchDevice = (matchMedia('(pointer: coarse)').matches && navigator.maxTou
 // ---------- ayarlar ----------
 const KEY = 'strikeops.settings.v1';
 const defaults = {
-  team: 'CT', difficulty: 'normal', teamSize: 5, roundsToWin: 8, quality: touchDevice ? 'low' : 'medium',
+  team: 'CT', map: 'kumtepe', difficulty: 'normal', teamSize: 5, roundsToWin: 8, quality: touchDevice ? 'low' : 'medium',
   sens: 2.0, vol: 0.7, touchSens: 1, invertY: false, control: 'auto', touchSize: 1, aimAssist: true, autoFire: false, name: '',
 };
 const settings = { ...defaults };
@@ -72,6 +73,23 @@ G.shake = (pos, strength, radius) => {
 };
 const $ = id => document.getElementById(id);
 
+// ---------- harita ----------
+let skyObj = null;
+function setMap(id, initial = false) {
+  const def = mapById(id);
+  if (G.world && G.world.id === def.id) return false;
+  if (G.world) G.world.dispose();
+  if (skyObj) skyObj.dispose();
+  G.world = createMap(scene, Q, def);
+  skyObj = createSky(scene, renderer, Q, def);
+  G.nav = new Nav(G.world);
+  document.title = `STRIKE OPS — ${def.code}`;
+  const mn = document.querySelector('.mapname'); if (mn) mn.textContent = `${def.code} · ${def.desc}`;
+  if (!initial) renderer.compile(scene, camera);
+  return true;
+}
+G.setMap = setMap;
+
 // ---------- kurulum ----------
 const loadMsg = $('load-msg');
 async function init() {
@@ -83,9 +101,7 @@ async function init() {
       loadMapTextures(p => { pT = p; prog(); }),
     ]);
   } catch (e) { console.warn(e); }
-  G.world = createMap(scene, Q);
-  createSky(scene, renderer, Q);
-  G.nav = new Nav(G.world);
+  setMap(settings.map, true);
   G.effects = new Effects(scene);
   G.grenades = new Grenades(G);
   G.audio = new AudioSys(); G.audio.volume = settings.vol;
@@ -103,6 +119,10 @@ async function init() {
 // ---------- menü ----------
 let tab = 'solo';
 function setupMenu() {
+  // harita düğmeleri haritalar listesinden üretilir
+  const mapSeg = document.querySelector('.seg[data-key="map"]');
+  if (mapSeg) mapSeg.innerHTML = MAPS.map(m => `<button data-v="${m.id}" title="${m.desc}">${m.name}</button>`).join('');
+  if (!MAPS.some(m => m.id === settings.map)) settings.map = MAPS[0].id;
   document.querySelectorAll('.seg').forEach(seg => {
     const key = seg.dataset.key;
     const refresh = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(settings[key]) === b.dataset.v));
@@ -116,7 +136,8 @@ function setupMenu() {
         loadMsg.textContent = 'Ayar uygulanıyor…'; setTimeout(() => location.reload(), 150);
       }
       if (key === 'touchSize') applyTouchSize();
-      if (G.net.isHost && ['difficulty', 'teamSize', 'roundsToWin'].includes(key)) pushHostSettings();
+      if (key === 'map') setMap(settings.map);
+      if (G.net.isHost && ['difficulty', 'teamSize', 'roundsToWin', 'map'].includes(key)) pushHostSettings();
     });
     refresh();
   });
@@ -223,7 +244,7 @@ function showLobby(on) {
 }
 
 function pushHostSettings() {
-  G.net.setSettings({ difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin });
+  G.net.setSettings({ difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin, map: settings.map });
 }
 
 function renderLobby(lobby) {
@@ -238,10 +259,12 @@ function renderLobby(lobby) {
       + (bots ? `<div class="bots">+ ${bots} bot</div>` : '');
   }
   const diffName = { easy: 'Kolay', normal: 'Normal', hard: 'Zor' }[st.difficulty] || '';
-  $('lobby-info').textContent = `${lobby.players.length} oyuncu · ${size}v${size} · ${st.roundsToWin || '?'} raunt · botlar ${diffName}` + (net.isClient ? ' — ayarları host belirler' : '');
+  const mapName = st.map ? mapById(st.map).name : '';
+  $('lobby-info').textContent = `${lobby.players.length} oyuncu · ${mapName ? mapName + ' · ' : ''}${size}v${size} · ${st.roundsToWin || '?'} raunt · botlar ${diffName}` + (net.isClient ? ' — ayarları host belirler' : '');
   if (net.isClient) {
-    // istemci ekranında hostun ayarlarını göster
-    for (const k of ['difficulty', 'teamSize', 'roundsToWin']) {
+    // istemci ekranında hostun ayarlarını göster (harita önizlemesi de)
+    if (st.map) setMap(st.map);
+    for (const k of ['difficulty', 'teamSize', 'roundsToWin', 'map']) {
       const seg = document.querySelector(`.seg[data-key="${k}"]`);
       if (seg && st[k] !== undefined) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', String(st[k]) === b.dataset.v));
     }
@@ -279,7 +302,8 @@ function startGame() {
   G.audio.init();
   G.audio.setVolume(settings.vol);
   const net = G.net;
-  const opts = { team: settings.team, difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin };
+  setMap(settings.map);
+  const opts = { team: settings.team, map: settings.map, difficulty: settings.difficulty, teamSize: settings.teamSize, roundsToWin: settings.roundsToWin };
   if (net.isHost) {
     const me = net.lobby.players.find(p => p.id === 0);
     opts.team = me ? me.team : settings.team;
@@ -295,6 +319,7 @@ function startGame() {
 
 function startClientGame(m) {
   G.audio.setVolume(settings.vol);
+  if (m.settings && m.settings.map) setMap(m.settings.map);
   enterGameUI();
   G.game.startClient(m);
   if (!touchMode) {
@@ -370,10 +395,12 @@ function loop(now) {
   last = now;
   const game = G.game;
 
+  if (G.world.update) G.world.update(dt);
   if (game.state === 'menu') {
     menuAng += dt * 0.05;
     const cx = G.world.size.x / 2, cz = G.world.size.z / 2;
-    camera.position.set(cx + Math.cos(menuAng) * 58, 34, cz + Math.sin(menuAng) * 50);
+    const mc = G.world.def.menuCam || {};
+    camera.position.set(cx + Math.cos(menuAng) * 70 * (mc.r || 1), mc.h || 44, cz + Math.sin(menuAng) * 60 * (mc.r || 1));
     camera.lookAt(cx, 0, cz);
     if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
     G.net.tick(dt);

@@ -329,3 +329,180 @@ export function antiTile(mat, strength = 1) {
   };
   mat.customProgramCacheKey = () => 'antitile' + strength;
 }
+
+// ---------- Harita süsleri için prosedürel dokular ----------
+const _cache = {};
+const once = (k, f) => _cache[k] || (_cache[k] = f());
+
+// Oluklu konteyner sacı (gri tonlu; renk köşe rengiyle verilir)
+export function corrugatedTexture() {
+  return once('corr', () => {
+    const W = 256, c = cv(W), x = c.getContext('2d'), r = rng(77);
+    const h = cv(W), hx = h.getContext('2d');
+    for (let i = 0; i < W; i++) {
+      const v = 0.5 + 0.5 * Math.sin(i / W * Math.PI * 2 * 16);
+      const g = Math.round(150 + v * 70);
+      x.fillStyle = `rgb(${g},${g},${g})`; x.fillRect(i, 0, 1, W);
+      const hv = Math.round(v * 255); hx.fillStyle = `rgb(${hv},${hv},${hv})`; hx.fillRect(i, 0, 1, W);
+    }
+    blotches(x, W, W, r, 40, ['#6b4a2e', '#4a3a2a', '#2f2f2f'], 0.12, 18);   // pas / kir
+    x.globalAlpha = 0.35; x.fillStyle = '#5a3d22';
+    for (let i = 0; i < 30; i++) { const px = r() * W; x.fillRect(px, W * 0.75 + r() * W * 0.25, 2 + r() * 3, 10 + r() * 40); }
+    x.globalAlpha = 1;
+    grain(x, W, W, r, 18);
+    return { map: tex(c), normal: normalFromCanvas(h, 3) };
+  });
+}
+
+// Kiremit çatı
+export function roofTileTexture() {
+  return once('roof', () => {
+    const W = 256, c = cv(W), x = c.getContext('2d'), r = rng(31);
+    const h = cv(W), hx = h.getContext('2d');
+    x.fillStyle = '#9c4a2c'; x.fillRect(0, 0, W, W);
+    hx.fillStyle = '#000'; hx.fillRect(0, 0, W, W);
+    const rows = 8, cols = 8, rh = W / rows, cw = W / cols;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const ox = (j % 2) * cw / 2;
+      const cx0 = i * cw + ox;
+      const tone = 0.8 + r() * 0.4;
+      for (const dx of [-W, 0]) {
+        const gx = x.createLinearGradient(cx0 + dx, 0, cx0 + dx + cw, 0);
+        gx.addColorStop(0, `rgb(${110 * tone | 0},${48 * tone | 0},${30 * tone | 0})`);
+        gx.addColorStop(0.5, `rgb(${190 * tone | 0},${96 * tone | 0},${60 * tone | 0})`);
+        gx.addColorStop(1, `rgb(${110 * tone | 0},${48 * tone | 0},${30 * tone | 0})`);
+        x.fillStyle = gx; x.fillRect(cx0 + dx, j * rh, cw - 1, rh - 2);
+        const gh = hx.createLinearGradient(cx0 + dx, 0, cx0 + dx + cw, 0);
+        gh.addColorStop(0, '#202020'); gh.addColorStop(0.5, '#f0f0f0'); gh.addColorStop(1, '#202020');
+        hx.fillStyle = gh; hx.fillRect(cx0 + dx, j * rh, cw - 1, rh - 2);
+      }
+      x.fillStyle = 'rgba(30,15,8,0.55)'; x.fillRect(cx0, j * rh + rh - 3, cw, 3);
+    }
+    blotches(x, W, W, r, 30, ['#5a5a40', '#3a2a1a', '#c9b48a'], 0.12, 14);
+    grain(x, W, W, r, 14);
+    return { map: tex(c), normal: normalFromCanvas(h, 2.2) };
+  });
+}
+
+// Tente / çamaşır kumaşı (beyaz şeritli; renk köşe rengiyle)
+export function clothTexture() {
+  return once('cloth', () => {
+    const W = 128, c = cv(W), x = c.getContext('2d'), r = rng(5);
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, W);
+    x.fillStyle = '#d8d8d8';
+    for (let i = 0; i < 8; i += 2) x.fillRect(i * W / 8, 0, W / 8, W);
+    // saçak
+    for (let i = 0; i < W; i += 8) { x.beginPath(); x.moveTo(i, W - 10); x.lineTo(i + 8, W - 10); x.lineTo(i + 4, W); x.fill(); }
+    grain(x, W, W, r, 16);
+    return tex(c);
+  });
+}
+
+// Pencere: çerçeve + kayıtlar + koyu cam (çerçeve rengi köşe rengiyle değişir)
+export function windowTexture() {
+  return once('win', () => {
+    const W = 128, Hh = 160, c = cv(W, Hh), x = c.getContext('2d'), r = rng(9);
+    x.fillStyle = '#e8e0d0'; x.fillRect(0, 0, W, Hh);
+    const g = x.createLinearGradient(0, 0, W, Hh);
+    g.addColorStop(0, '#3c4a58'); g.addColorStop(0.45, '#1b232c'); g.addColorStop(0.55, '#2c3846'); g.addColorStop(1, '#10151b');
+    x.fillStyle = g; x.fillRect(10, 10, W - 20, Hh - 20);
+    x.fillStyle = 'rgba(255,255,255,0.08)';
+    x.beginPath(); x.moveTo(14, Hh - 20); x.lineTo(W - 40, 14); x.lineTo(W - 20, 14); x.lineTo(30, Hh - 14); x.fill();
+    x.fillStyle = '#e8e0d0'; x.fillRect(W / 2 - 4, 10, 8, Hh - 20); x.fillRect(10, Hh * 0.42, W - 20, 7);
+    x.strokeStyle = 'rgba(0,0,0,0.35)'; x.lineWidth = 2; x.strokeRect(10, 10, W - 20, Hh - 20);
+    grain(x, W, Hh, r, 10);
+    return tex(c, { repeat: false });
+  });
+}
+
+// Panjur (ahşap lambalar)
+export function shutterTexture() {
+  return once('shut', () => {
+    const W = 64, Hh = 160, c = cv(W, Hh), x = c.getContext('2d'), r = rng(12);
+    x.fillStyle = '#d8d8d8'; x.fillRect(0, 0, W, Hh);
+    for (let y = 8; y < Hh - 8; y += 8) {
+      const g = x.createLinearGradient(0, y, 0, y + 8);
+      g.addColorStop(0, '#f4f4f4'); g.addColorStop(1, '#8a8a8a');
+      x.fillStyle = g; x.fillRect(6, y, W - 12, 7);
+    }
+    x.strokeStyle = '#777'; x.lineWidth = 3; x.strokeRect(3, 3, W - 6, Hh - 6);
+    grain(x, W, Hh, r, 20);
+    return tex(c, { repeat: false });
+  });
+}
+
+// Ahşap kapı
+export function doorTexture() {
+  return once('door', () => {
+    const W = 128, Hh = 256, c = cv(W, Hh), x = c.getContext('2d'), r = rng(21);
+    x.fillStyle = '#c9c0b0'; x.fillRect(0, 0, W, Hh);
+    for (let i = 0; i < 6; i++) {
+      x.fillStyle = `rgb(${200 + r() * 30 | 0},${190 + r() * 30 | 0},${175 + r() * 30 | 0})`;
+      x.fillRect(8 + i * 19, 8, 18, Hh - 16);
+      x.fillStyle = 'rgba(0,0,0,0.25)'; x.fillRect(8 + i * 19 + 17, 8, 1, Hh - 16);
+    }
+    x.fillStyle = 'rgba(0,0,0,0.3)'; x.fillRect(8, 60, W - 16, 6); x.fillRect(8, Hh - 70, W - 16, 6);
+    x.fillStyle = '#3a3a3a'; x.beginPath(); x.arc(W - 24, Hh / 2 + 8, 5, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#555'; x.lineWidth = 6; x.strokeRect(3, 3, W - 6, Hh - 3);
+    grain(x, W, Hh, r, 26);
+    return tex(c, { repeat: false });
+  });
+}
+
+// Klima dış ünitesi
+export function acTexture() {
+  return once('ac', () => {
+    const W = 128, c = cv(W, 96), x = c.getContext('2d'), r = rng(3);
+    x.fillStyle = '#d9d9d4'; x.fillRect(0, 0, W, 96);
+    x.fillStyle = '#5a5d60'; x.beginPath(); x.arc(84, 48, 34, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#2a2d30'; x.lineWidth = 2;
+    for (let k = 6; k < 34; k += 5) { x.beginPath(); x.arc(84, 48, k, 0, Math.PI * 2); x.stroke(); }
+    for (let i = 0; i < 6; i++) { x.fillRect(8, 12 + i * 12, 34, 4); }
+    grain(x, W, 96, r, 14);
+    return tex(c, { repeat: false });
+  });
+}
+
+// Palmiye yaprağı / ağaç yaprak kümesi (alfa kanallı)
+export function frondTexture() {
+  return once('frond', () => {
+    const W = 256, Hh = 64, c = cv(W, Hh), x = c.getContext('2d'), r = rng(44);
+    x.clearRect(0, 0, W, Hh);
+    x.strokeStyle = '#4c5a26'; x.lineWidth = 3;
+    x.beginPath(); x.moveTo(0, Hh / 2); x.lineTo(W, Hh / 2); x.stroke();
+    for (let i = 4; i < W - 4; i += 4) {
+      const t = i / W, len = (Hh / 2 - 2) * Math.sin(t * Math.PI) * (0.8 + r() * 0.25);
+      const g = 80 + r() * 50;
+      x.strokeStyle = `rgb(${g * 0.6 | 0},${g | 0},${g * 0.35 | 0})`; x.lineWidth = 2.2;
+      for (const s of [-1, 1]) { x.beginPath(); x.moveTo(i, Hh / 2); x.lineTo(i + 10, Hh / 2 + s * len); x.stroke(); }
+    }
+    const t = tex(c, { repeat: false });
+    return t;
+  });
+}
+export function leafTexture() {
+  return once('leaf', () => {
+    const W = 128, c = cv(W), x = c.getContext('2d'), r = rng(8);
+    x.clearRect(0, 0, W, W);
+    for (let i = 0; i < 260; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * W * 0.44;
+      const px = W / 2 + Math.cos(a) * d, py = W / 2 + Math.sin(a) * d;
+      const g = 70 + r() * 70;
+      x.fillStyle = `rgb(${g * 0.55 | 0},${g | 0},${g * 0.4 | 0})`;
+      x.beginPath(); x.ellipse(px, py, 5 + r() * 3, 2.5 + r() * 2, r() * 3, 0, Math.PI * 2); x.fill();
+    }
+    return tex(c, { repeat: false });
+  });
+}
+
+// Su yüzeyi normali (döşenebilir dalgalar)
+export function waterNormal() {
+  return once('water', () => {
+    const W = 256, h = cv(W), x = h.getContext('2d'), r = rng(101);
+    x.fillStyle = '#808080'; x.fillRect(0, 0, W, W);
+    blotches(x, W, W, r, 160, ['#ffffff', '#000000'], 0.08, 22);
+    blotches(x, W, W, r, 300, ['#ffffff', '#000000'], 0.06, 7);
+    const t = normalFromCanvas(h, 1.6);
+    return t;
+  });
+}

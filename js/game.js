@@ -4,7 +4,6 @@ import { ROUND, ECON, WEAPONS, BOT_NAMES, TEAM_NAMES, CELL, PHYS } from './confi
 import { Player } from './player.js';
 import { Bot } from './bots.js';
 import { RemotePlayer, NetChar } from './netchars.js';
-import { SPOTS } from './map.js';
 import { buildBombModel } from './models.js';
 import { lineClear } from './physics.js';
 import { showShotFx } from './weapons.js';
@@ -95,7 +94,7 @@ export class Game {
     this.index();
     if (this.isHost) {
       const roster = this.chars.map(c => ({ id: c.id, name: c.name, team: c.team, net: c.netId ?? null, bot: c instanceof Bot }));
-      this.net.startMatch(roster, { roundsToWin: opts.roundsToWin, teamSize: opts.teamSize, difficulty: opts.difficulty });
+      this.net.startMatch(roster, { roundsToWin: opts.roundsToWin, teamSize: opts.teamSize, difficulty: opts.difficulty, map: opts.map || G.world.id });
     }
     this.startRound(true);
   }
@@ -394,6 +393,7 @@ export class Game {
     for (const m of this.bots) {
       if (!m.alive || m.team !== 'CT' || m.visible || m.role === site) continue;
       if (Math.random() < (n >= 2 ? 0.7 : 0.35)) {
+        const SPOTS = G.world.spots;
         const spots = site === 'A' ? SPOTS.holdA : SPOTS.holdB;
         const s = pick(spots);
         m.role = site;
@@ -404,7 +404,7 @@ export class Game {
 
   // ---------- strateji ----------
   assignObjectives() {
-    const G = this.G, W = G.world;
+    const G = this.G, W = G.world, SPOTS = W.spots;
     const site = this.tSite = Math.random() < 0.5 ? 'A' : 'B';
     const tBots = this.bots.filter(b => b.team === 'T' && b.alive);
     tBots.forEach((b, i) => {

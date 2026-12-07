@@ -1,4 +1,4 @@
-# STRIKE OPS — de_kumtepe
+# STRIKE OPS
 
 Tarayıcıda çalışan, CS:GO tarzı birinci şahıs nişancı oyunu:
 - **Botlara karşı** 1v1'den 5v5'e maç
@@ -100,7 +100,10 @@ css/style.css         HUD, menü, lobi ve dokunmatik stilleri
 js/config.js          TÜM sayılar: silah hasarları, fiyatlar, süreler, bot zorlukları
 js/net-config.js      Çok oyunculu bağlantı ayarları (STUN/TURN, paket hızı)
 js/assets-config.js   İsteğe bağlı 3D model / ses dosyaları
-js/map.js             Harita (ASCII ızgara, kolayca düzenlenir)
+js/map.js             Haritayı ızgaradan kuran kod
+js/maps/              Haritalar (kumtepe, liman, kasaba) — ASCII ızgara, kolayca düzenlenir
+js/themes.js          Harita temaları: malzemeler, ışık, gökyüzü, süs yoğunlukları
+js/decor.js           Pencere, kapı, tente, tel, konteyner, araç, ağaç, vinç vb. süsler
 js/game.js            Raunt, ekonomi, bomba, takım stratejisi, ağ senkronu
 js/net.js             Oda kurma / katılma (PeerJS)
 js/netchars.js        Ağdaki oyuncuların temsilleri
@@ -114,11 +117,27 @@ models/characters/    T, CT ve birinci şahıs kollar (.glb + atlas dokuları)
 textures/             Harita dokuları (Poly Haven, 1K)
 ```
 
-## Haritayı değiştirmek
+## Haritalar
 
-`js/map.js` içindeki `GRID` dizisi haritanın kendisi. Her karakter 2×2 metrelik bir hücre:
-`#` duvar, `.` zemin, `a`/`b` bomba bölgeleri, `t`/`k` doğma noktaları, `c`/`C` sandık, `o` varil, `1 2 3` merdiven/platform yükseklikleri.
-Botlar yolu otomatik bulur.
+Menüde (ve çok oyunculu lobide host'un ekranında) **Harita** satırından seçilir. Seçince arka plandaki önizleme de değişir.
+
+| Harita | Ortam | A bölgesi | B bölgesi |
+|---|---|---|---|
+| **Kumtepe** (de_kumtepe) | çöl kasabası | açık alan, uzun A ve kedi yolu | tünellerin ucundaki avlu |
+| **Liman** (de_liman) | konteyner limanı, deniz kenarı | rıhtımdaki konteyner sahası | çatılı depo (ışıklıklardan güneş sızar) |
+| **Kasaba** (de_kasaba) | Akdeniz kasabası, akşamüstü | çeşmeli kilise meydanı | doğudaki pazar |
+
+Her harita kendi ışığı, gökyüzü, malzemeleri ve süsleriyle gelir: pencereler, panjurlar, kapılar, tenteler, balkonlar, saksılar, elektrik telleri, çamaşır ipleri, kiremit çatılar, palmiyeler/serviler, arabalar, konteynerler, vinçler, gemiler, çan kulesi.
+
+### Yeni harita eklemek
+
+1. `js/maps/` içindeki bir dosyayı kopyala (örneğin `kasaba.js` → `yeni.js`), `id`, `name`, `code` alanlarını değiştir.
+2. `grid` dizisini düzenle. Her karakter 2×2 metrelik bir hücre:
+   `#` duvar, `.` zemin, `a`/`b` bomba bölgeleri, `t`/`k` doğma noktaları, `c`/`C` sandık, `o` varil, `1 2 3` yükseltilmiş zemin,
+   `=` alçak duvar, `s` kum torbası, `n`/`N` konteyner (tek / iki kat), `v` araç, `p` ağaç, `f` çeşme, `w` su.
+3. `theme` alanı ortamı seçer: `desert`, `harbor` veya `town` (`js/themes.js`).
+4. `spots` botların tuttuğu noktaları ve T'lerin saldırı yollarını, `roofs` tünel/kemer tavanlarını belirler.
+5. `js/maps/index.js` listesine ekle. Menü düğmesi kendiliğinden çıkar. Botlar yolu otomatik bulur.
 
 ## Silah modelleri
 

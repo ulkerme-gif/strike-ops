@@ -200,11 +200,17 @@ export class Net {
     const game = this.G.game;
     // kalp atışı: sessiz kalan bağlantıyı kopmuş say
     const now = performance.now();
+    // sayfa uzun süre donduysa (harita kurma, sekme arka planda) karşı tarafı suçlama
+    if (this.lastTick && now - this.lastTick > 1500) {
+      for (const c of this.clients.values()) c.last = now;
+      if (this.lastRecv) this.lastRecv = now;
+    }
+    this.lastTick = now;
     if (this.isHost) {
       for (const c of [...this.clients.values()]) if (now - c.last > 9000) { try { c.conn.close(); } catch (e) { /* */ } this.dropConn(c.conn); }
     } else if (this.isClient && this.lobby.inMatch !== undefined) {
-      this.pingT2 = (this.pingT2 || 0) - dt;
-      if (this.pingT2 <= 0) { this.pingT2 = 2; this.send({ t: 'ping', ct: now, rtt: this.ping }); }
+      // gerçek zamana göre (kare hızı düşükken dt kısılır)
+      if (!this.pingAt || now - this.pingAt > 2000) { this.pingAt = now; this.send({ t: 'ping', ct: now, rtt: this.ping }); }
       if (this.lastRecv && now - this.lastRecv > 9000 && this.role === 'client') {
         this.role = null;
         if (this.on.closed) this.on.closed('Host yanıt vermiyor — bağlantı koptu');
