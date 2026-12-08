@@ -195,7 +195,18 @@ function setupLobby() {
   net.on.status = (t, err) => mpStatus(t, err);
   net.on.lobby = lobby => renderLobby(lobby);
   net.on.start = m => startClientGame(m);
-  net.on.closed = reason => { toMenu(false, true); setTab('mp'); mpStatus(reason, true); };
+  net.on.closed = reason => { netWarn(null); toMenu(false, true); setTab('mp'); mpStatus(reason, true); };
+  net.on.reconnect = (phase, m) => {
+    if (phase === 'start') { netWarn('Bağlantı koptu — yeniden bağlanılıyor…'); mpStatus('Bağlantı koptu — yeniden bağlanılıyor…', true); }
+    else if (phase === 'ok') {
+      netWarn(null);
+      mpStatus('Yeniden bağlandın');
+      refreshPlayButton();
+      // host bu arada lobiye döndüyse oyuncu da lobiye
+      if (!m.match && inGame()) toMenu(true);
+      if (!m.match) showLobby(true);
+    } else netWarn(null);
+  };
   G.onToLobby = () => { toMenu(true); setTab('mp'); mpStatus('Lobiye dönüldü — host yeni maçı başlatacak'); };
 
   $('mp-host').onclick = async () => {
@@ -222,6 +233,12 @@ function setupLobby() {
   };
   $('mp-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('mp-join').click(); });
   $('mp-leave').onclick = () => { net.leave(); showLobby(false); mpStatus('Odadan çıktın'); refreshPlayButton(); };
+  // sayfa yenilendiyse (iPad sekmeyi kapatıp açtıysa) aynı odaya geri dön
+  const sess = Net.savedSession();
+  if (sess && !code) {
+    setTab('mp'); $('mp-code').value = sess.code;
+    net.resume(sess);
+  }
   $('mp-share').onclick = () => {
     const url = location.origin + location.pathname + '?oda=' + net.code;
     const done = () => mpStatus('Link kopyalandı: ' + url);
@@ -255,7 +272,7 @@ function renderLobby(lobby) {
   for (const team of ['T', 'CT']) {
     const pl = lobby.players.filter(p => p.team === team);
     const bots = Math.max(0, size - pl.length);
-    $('lobby-' + team).innerHTML = pl.map(p => `<div class="pl ${p.id === net.myId ? 'me' : ''}">${escapeHtml(p.name)} ${p.host ? '<small>(host)</small>' : ''}</div>`).join('')
+    $('lobby-' + team).innerHTML = pl.map(p => `<div class="pl ${p.id === net.myId ? 'me' : ''} ${p.away ? 'away' : ''}">${escapeHtml(p.name)} ${p.host ? '<small>(host)</small>' : ''}${p.away ? ' <small>(bağlantı bekleniyor)</small>' : ''}</div>`).join('')
       + (bots ? `<div class="bots">+ ${bots} bot</div>` : '');
   }
   const diffName = { easy: 'Kolay', normal: 'Normal', hard: 'Zor' }[st.difficulty] || '';
@@ -383,6 +400,41 @@ G.onMatchOver = () => {
   if (document.pointerLockElement) { G.ignoreUnlock = true; document.exitPointerLock(); }
 };
 
+// ---------- bağlantı uyarısı ----------
+function netWarn(text) {
+  let el = document.getElementById('netwarn');
+  if (!el) { el = document.createElement('div'); el.id = 'netwarn'; document.body.appendChild(el); }
+  el.textContent = text || '';
+  el.classList.toggle('show', !!text);
+}
+
+// ---------- hata yakalama: bir hata bağlantıyı düşürmesin ----------
+const seenErr = new Set();
+G.errors = [];
+function reportError(where, e) {
+  const msg = `${where}: ${e && e.message ? e.message : e}`;
+  if (seenErr.has(msg)) return;
+  seenErr.add(msg);
+  G.errors.push(msg);
+  console.error('[STRIKE OPS]', msg, e && e.stack ? e.stack : '');
+}
+
+// ---------- sekme arka plandayken de çalış ----------
+// Tarayıcı arka plandaki sekmede çizimi durdurur; çok oyunculuda bağlantı ve maç sürsün diye
+// bir zamanlayıcı (Worker) oyunu çizim yapmadan çalıştırmaya devam eder.
+let bgTicker = null;
+try {
+  const src = 'let t=null;onmessage=e=>{clearInterval(t);t=null;if(e.data>0)t=setInterval(()=>postMessage(0),e.data);};';
+  bgTicker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  bgTicker.onmessage = () => { if (document.hidden) frame(performance.now(), true); };
+} catch (e) { bgTicker = null; }
+document.addEventListener('visibilitychange', () => {
+  if (!G.net) return;
+  if (bgTicker) bgTicker.postMessage(document.hidden && G.net.role ? 50 : 0);
+  if (!document.hidden) { last = performance.now(); G.net.resumed(); }
+});
+window.addEventListener('pageshow', () => { if (G.net) G.net.resumed(); });
+
 // ---------- döngü ----------
 let last = performance.now();
 let menuAng = 0;
@@ -391,60 +443,77 @@ const EMPTY = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, fire: false, firePressed
 
 function loop(now) {
   requestAnimationFrame(loop);
+  frame(now, false);
+}
+
+function frame(now, hidden) {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
   last = now;
   const game = G.game;
 
-  if (G.world.update) G.world.update(dt);
   if (game.state === 'menu') {
-    menuAng += dt * 0.05;
-    const cx = G.world.size.x / 2, cz = G.world.size.z / 2;
-    const mc = G.world.def.menuCam || {};
-    camera.position.set(cx + Math.cos(menuAng) * 70 * (mc.r || 1), mc.h || 44, cz + Math.sin(menuAng) * 60 * (mc.r || 1));
-    camera.lookAt(cx, 0, cz);
-    if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
-    G.net.tick(dt);
-    renderer.render(scene, camera);
+    try {
+      if (G.world.update) G.world.update(dt);
+      menuAng += dt * 0.05;
+      const cx = G.world.size.x / 2, cz = G.world.size.z / 2;
+      const mc = G.world.def.menuCam || {};
+      camera.position.set(cx + Math.cos(menuAng) * 70 * (mc.r || 1), mc.h || 44, cz + Math.sin(menuAng) * 60 * (mc.r || 1));
+      camera.lookAt(cx, 0, cz);
+      if (camera.fov !== 60) { camera.fov = 60; camera.updateProjectionMatrix(); }
+    } catch (e) { reportError('menü', e); }
+    try { G.net.tick(dt); } catch (e) { reportError('ağ', e); }
+    if (!hidden) { try { renderer.render(scene, camera); } catch (e) { reportError('çizim', e); } }
     return;
   }
 
   // Çok oyunculuda oyun duraklatılamaz: menü açıkken bile simülasyon sürer
   const simulate = !G.paused || !!G.net.role;
   if (simulate) {
-    G.time += dt;
-    let inp = G.input.frame();
-    if (G.paused) inp = { ...EMPTY };
-    if (inp.buyPressed) G.hud.toggleBuy();
-    if (G.hud.buyOpen) { inp.fire = inp.firePressed = inp.alt = inp.altPressed = false; if (!touchMode) { inp.lookX = inp.lookY = 0; } inp.slot = null; inp.gtype = null; inp.wheel = 0; }
-    if (game.state !== 'over') {
-      game.update(dt, inp);
-      G.grenades.update(dt);
-    }
-    G.net.tick(dt);
-    G.effects.update(dt);
-    if (game.player) {
-      game.player.updateCamera(camera, dt);
-      if (shakeAmt > 0.001) {
-        camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.12;
-        camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.12;
-        camera.rotation.z += (Math.random() - 0.5) * shakeAmt * 0.03;
-        shakeAmt *= Math.exp(-dt * 5);
+    let inp = EMPTY;
+    try {
+      if (G.world.update) G.world.update(dt);
+      G.time += dt;
+      inp = G.input.frame();
+      if (G.paused || hidden) inp = { ...EMPTY };
+      if (inp.buyPressed) G.hud.toggleBuy();
+      if (G.hud.buyOpen) { inp.fire = inp.firePressed = inp.alt = inp.altPressed = false; if (!touchMode) { inp.lookX = inp.lookY = 0; } inp.slot = null; inp.gtype = null; inp.wheel = 0; }
+      if (game.state !== 'over') {
+        game.update(dt, inp);
+        G.grenades.update(dt);
       }
-      camera.getWorldDirection(tmpF);
-      G.audio.setListener(camera.position, tmpF);
-      G.hud.scoreboard(inp.scoreboard);
-      G.hud.update(dt);
-    }
+    } catch (e) { reportError('oyun', e); }
+    // ağ her durumda çalışsın (oyun kodunda bir hata olsa bile bağlantı kopmasın)
+    try { G.net.tick(dt); } catch (e) { reportError('ağ', e); }
+    if (hidden) return;
+    try {
+      G.effects.update(dt);
+      if (game.player) {
+        game.player.updateCamera(camera, dt);
+        if (shakeAmt > 0.001) {
+          camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.12;
+          camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.12;
+          camera.rotation.z += (Math.random() - 0.5) * shakeAmt * 0.03;
+          shakeAmt *= Math.exp(-dt * 5);
+        }
+        camera.getWorldDirection(tmpF);
+        G.audio.setListener(camera.position, tmpF);
+        G.hud.scoreboard(inp.scoreboard);
+        G.hud.update(dt);
+      }
+    } catch (e) { reportError('arayüz', e); }
   }
+  if (hidden) return;
 
-  renderer.render(scene, camera);
-  const p = game.player;
-  if (p && p.alive && p.vm && p.vm.visible) {
-    renderer.autoClear = false;
-    renderer.clearDepth();
-    renderer.render(vmScene, vmCamera);
-    renderer.autoClear = true;
-  }
+  try {
+    renderer.render(scene, camera);
+    const p = game.player;
+    if (p && p.alive && p.vm && p.vm.visible) {
+      renderer.autoClear = false;
+      renderer.clearDepth();
+      renderer.render(vmScene, vmCamera);
+      renderer.autoClear = true;
+    }
+  } catch (e) { reportError('çizim', e); renderer.autoClear = true; }
 }
 
 init();

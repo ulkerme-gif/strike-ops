@@ -93,10 +93,15 @@ export class Game {
     this.chars.forEach((c, i) => { c.id = i; c.money = ECON.start; c.resetLoadout(); c.spawnSeq = 0; });
     this.index();
     if (this.isHost) {
-      const roster = this.chars.map(c => ({ id: c.id, name: c.name, team: c.team, net: c.netId ?? null, bot: c instanceof Bot }));
+      const roster = this.roster();
       this.net.startMatch(roster, { roundsToWin: opts.roundsToWin, teamSize: opts.teamSize, difficulty: opts.difficulty, map: opts.map || G.world.id });
     }
     this.startRound(true);
+  }
+
+  // şu anki karakter listesi (yeniden bağlanan oyuncu maçı bununla kurar)
+  roster() {
+    return this.chars.map(c => ({ id: c.id, name: c.name, team: c.team, net: c.netId ?? null, bot: c instanceof Bot }));
   }
 
   addBot(team, name) {
@@ -668,6 +673,21 @@ export class Game {
     return this.buy(c, item);
   }
 
+  // oyuncunun bağlantısı koptu / geri geldi (yeri saklanıyor)
+  remoteAway(netId, name, away) {
+    const c = this.byNet.get(netId);
+    if (!c) return;
+    c.away = away;
+    if (away) {
+      c.vel.set(0, 0, 0); c.useHeld = false;
+      if (c.netPos) c.netPos.copy(c.pos);
+      if (c.alive && c.action) this.cancelAction(c);
+      this.say('notice', `${name} bağlantısı koptu — bekleniyor`, 3);
+    } else {
+      this.say('notice', `${name} geri döndü`, 3);
+    }
+  }
+
   remoteLeft(netId, name) {
     const c = this.byNet.get(netId);
     if (!c) return;
@@ -723,8 +743,8 @@ export class Game {
       }
       const seq = e[18];
       if (c === p) {
-        if (seq !== p.spawnSeq) this.respawnLocal(e, seq);
-        else if (!alive && p.alive) { p.alive = false; p.deathT = 0; p.vel.set(0, 0, 0); p.vmFlash.visible = false; p.useHeld = false; }
+        if (seq !== p.spawnSeq) { this.respawnLocal(e, seq); if (!alive) p.deathT = 3; }
+        if (!alive && p.alive) { p.alive = false; p.deathT = p.deathT || 0; p.vel.set(0, 0, 0); p.vmFlash.visible = false; p.useHeld = false; }
       } else {
         if (seq !== c.spawnSeq) { c.spawnSeq = seq; c.snapTo(); c.deathT = 0; }
         if (!alive && c.alive) c.deathT = 0;

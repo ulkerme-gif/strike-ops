@@ -167,7 +167,7 @@ export class Hud {
         const money = c.team === me.team ? '$' + c.money : '';
         const isBot = c.isBot || (c.diff !== undefined);
         let ping = '';
-        if (mp) { const pg = c.netId !== undefined && c.netId !== null ? this.G.net.pingOf(c.netId) : null; ping = isBot ? 'BOT' : (c.netId === 0 ? 'HOST' : (pg ? pg + ' ms' : '—')); }
+        if (mp) { const pg = c.netId !== undefined && c.netId !== null ? this.G.net.pingOf(c.netId) : null; ping = isBot ? 'BOT' : (c.netId === 0 ? 'HOST' : (pg === -1 || c.away ? 'KOPTU' : (pg ? pg + ' ms' : '—'))); }
         html += `<tr class="${c.alive ? '' : 'dead'} ${c === me ? 'me' : ''}"><td>${esc(c.name)}${c.hasBomb && c.team === me.team ? ' 💣' : ''}</td><td>${money}</td><td>${c.kills}</td><td>${c.deaths}</td>${mp ? `<td class="ping">${ping}</td>` : ''}</tr>`;
       }
       html += '</table>';

@@ -13,8 +13,8 @@ export const NET = {
   // Bazı mobil ağlarda bağlantı kurulamazsa buraya bir TURN sunucusu eklenebilir:
   // { urls: 'turn:sunucu:3478', username: 'kullanici', credential: 'sifre' }
   iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302'] },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ],
 
   snapshotRate: 20,   // host -> oyuncular, saniyede kaç durum paketi

@@ -59,6 +59,7 @@ Sonra alttaki **Ports** sekmesinden 8000 numaralı portu tarayıcıda aç.
 Teknik notlar:
 - Bağlantı WebRTC ile doğrudan cihazlar arasında kurulur. İlk tanışma için ücretsiz PeerJS sunucusu (0.peerjs.com) kullanılır, ayrıca sunucu kurman gerekmez.
 - Maçı **host'un cihazı yönetir** (botlar, raunt, hasar). Host'un ekranı açık ve sekme önde kalmalı. Uygulamayı arka plana atarsa oyun herkes için donar.
+- **Kopmalara karşı:** Bağlantı koparsa (ör. kodu paylaşmak için WhatsApp'a geçince iPhone/iPad sayfayı uyutur) oyuncu kendiliğinden yeniden bağlanır; ekranın üstünde "yeniden bağlanılıyor" yazar. Host kopan oyuncunun yerini lobide 3 dakika, maçta 90 saniye saklar; oyuncu dönünce aynı takımda, maç sürüyorsa kaldığı yerden devam eder. Sayfa yenilense bile odaya geri döner. "Odadan çık" ile ayrılan oyuncunun yeri hemen boşalır.
 - En sorunsuz bağlantı aynı Wi-Fi'de olur. Farklı ağlarda da genelde çalışır, ama bazı mobil operatör ağlarında bağlantı kurulamayabilir. O durumda `js/net-config.js` dosyasına bir TURN sunucusu eklenebilir.
 - Oda en fazla 10 kişiliktir (host + 9). Maç devam ederken yeni oyuncu katılamaz. Host maç sonunda **Lobiye dön** derse yeni gelenler katılabilir.
 
