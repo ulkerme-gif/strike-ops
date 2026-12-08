@@ -1,6 +1,7 @@
 // Görsel efektler: iz mermileri, mermi delikleri, parçacıklar, namlu alevi, patlama, sis
 import * as THREE from 'three';
 import * as TX from './textures.js';
+import { PERF } from './perf.js';
 
 const MAX_P = 600;
 
@@ -50,8 +51,9 @@ export class Effects {
       this.flashes.push({ s, life: 0 });
     }
     this.fIdx = 0;
+    // nokta ışıkları her pikselin hesabını pahalılaştırır: hafif modda hiç eklenmez
     this.lights = [];
-    for (let i = 0; i < 2; i++) {
+    if (!PERF.lite) for (let i = 0; i < 2; i++) {
       const l = new THREE.PointLight(0xffb060, 0, 8, 2);
       scene.add(l);
       this.lights.push({ l, life: 0 });
@@ -69,8 +71,8 @@ export class Effects {
     this.scorchMat = new THREE.MeshBasicMaterial({ map: TX.scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
     this.scorches = [];
     // yangın ışığı: ışık sayısı değişince tüm gölgelendiriciler yeniden derlenir, bu yüzden tek ışık baştan eklenir
-    this.fireLight = new THREE.PointLight(0xff7a2a, 0, 9, 1.6);
-    scene.add(this.fireLight);
+    this.fireLight = null;
+    if (!PERF.lite) { this.fireLight = new THREE.PointLight(0xff7a2a, 0, 9, 1.6); scene.add(this.fireLight); }
   }
 
   // ---------- yangın ----------
@@ -81,7 +83,7 @@ export class Effects {
     F.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.soft, color: 0xff7a20, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: true }));
     F.glow.rotation.x = -Math.PI / 2; F.glow.position.set(pos.x, pos.y + 0.04, pos.z); F.glow.scale.setScalar(r * 2.6);
     this.scene.add(F.glow);
-    const N = 46;
+    const N = PERF.lite ? 26 : 46;
     for (let i = 0; i < N; i++) {
       const s = new THREE.Sprite(this.flameMat.clone());
       s.material.opacity = 0;
@@ -160,6 +162,7 @@ export class Effects {
       if (d < bd) { bd = d; best = { F, k }; }
     }
     const L = this.fireLight;
+    if (!L) return;
     if (best) {
       L.position.set(best.F.pos.x, best.F.pos.y + 0.9, best.F.pos.z);
       L.intensity = best.k * (48 + Math.sin(best.F.t * 23) * 8 + Math.sin(best.F.t * 37) * 6);
@@ -193,7 +196,7 @@ export class Effects {
     for (const F of this.fires) { this.scene.remove(F.glow); for (const f of F.flames) { this.scene.remove(f.s); f.s.material.dispose(); } for (const w of F.wisps) { this.scene.remove(w.s); w.s.material.dispose(); } }
     this.fires = [];
     for (const sc of this.scorches) sc.visible = false;
-    this.fireLight.intensity = 0;
+    if (this.fireLight) this.fireLight.intensity = 0;
   }
 
   tracer(a, b) {
@@ -251,6 +254,7 @@ export class Effects {
     f.s.scale.set(sc, sc, sc);
     f.s.material.rotation = Math.random() * 6.28;
     f.s.visible = true; f.life = 0.045;
+    if (!this.lights.length) return;
     const L = this.lights[this.lIdx++ % this.lights.length];
     L.l.position.copy(pos); L.l.intensity = big ? 18 : 10; L.life = 0.05;
   }
@@ -263,17 +267,19 @@ export class Effects {
     const n = big ? 160 : 70;
     this.burst(pos.x, pos.y + 0.3, pos.z, n, 0xffa040, big ? 14 : 9, null, 4, 0.7);
     this.burst(pos.x, pos.y + 0.3, pos.z, n / 2, 0x555048, big ? 8 : 5, null, -1, 1.6);
+    if (!this.lights.length) return;
     const L = this.lights[this.lIdx++ % this.lights.length];
     L.l.position.copy(pos).setY(pos.y + 1); L.l.intensity = big ? 400 : 120; L.l.distance = big ? 40 : 15; L.life = big ? 0.4 : 0.2;
   }
 
   smoke(pos, duration) {
     const sprites = [];
-    for (let i = 0; i < 34; i++) {
+    const n = PERF.lite ? 20 : 34, big = PERF.lite ? 1.25 : 1;
+    for (let i = 0; i < n; i++) {
       const m = new THREE.SpriteMaterial({ map: this.smokeTex, color: 0xb9b6b0, transparent: true, opacity: 0, depthWrite: false });
       const s = new THREE.Sprite(m);
       const a = Math.random() * 6.28, r = Math.random() * 2.4, h = Math.random() * 2.6;
-      s.userData = { tx: pos.x + Math.cos(a) * r, ty: 0.9 + h, tz: pos.z + Math.sin(a) * r, size: 3.4 + Math.random() * 2 };
+      s.userData = { tx: pos.x + Math.cos(a) * r, ty: 0.9 + h, tz: pos.z + Math.sin(a) * r, size: (3.4 + Math.random() * 2) * big };
       s.position.copy(pos);
       s.scale.setScalar(0.5);
       this.scene.add(s);

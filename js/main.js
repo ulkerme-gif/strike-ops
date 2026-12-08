@@ -11,8 +11,10 @@ import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Game } from './game.js';
 import { Net } from './net.js';
-import { loadAssets } from './models.js';
+import { loadAssets, buildWeapon } from './models.js';
 import { loadMapTextures } from './textures.js';
+import { PERF, setLite, collectTextures } from './perf.js';
+import { ASSETS } from './assets-config.js';
 
 const touchDevice = (matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0) || /iPad|iPhone|Android/.test(navigator.userAgent)
   || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPadOS masaüstü modu
@@ -22,6 +24,8 @@ const KEY = 'strikeops.settings.v1';
 const defaults = {
   team: 'CT', map: 'kumtepe', difficulty: 'normal', teamSize: 5, roundsToWin: 8, quality: touchDevice ? 'low' : 'medium',
   sens: 2.0, vol: 0.7, touchSens: 1, invertY: false, control: 'auto', touchSize: 1, aimAssist: true, autoFire: false, name: '',
+  fps: touchDevice ? 60 : 0,   // kare hızı sınırı: 0 = sınırsız, 60, 30 (pil tasarrufu)
+  showFps: false,
 };
 const settings = { ...defaults };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* yok say */ }
@@ -33,13 +37,19 @@ window.G = G; // hata ayıklama için
 
 // ---------- render ----------
 const Q = settings.quality;
+// Tablette (ve Düşük grafikte) hafif mod: nokta ışığı yok, küçük dokular, ucuz efektler (perf.js)
+setLite(touchDevice || Q === 'low');
+PERF.shadow = touchDevice ? (Q === 'high' ? 2048 : 1024) : (Q === 'high' ? 4096 : 2048);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q === 'high' ? 2 : Q === 'medium' ? 1.5 : 1));
+// Çözünürlük: tablette ekranın tam piksel yoğunluğu yerine bir piksel bütçesi kullanılır
+// (iPad'de "Yüksek" bile 2160×1620 yerine ~1500×1130 çizer). Otomatik çözünürlük bunun altına inebilir.
+const BASE_PR = Math.min(window.devicePixelRatio, touchDevice ? (Q === 'high' ? 1.4 : Q === 'medium' ? 1.2 : 1) : (Q === 'high' ? 2 : Q === 'medium' ? 1.5 : 1));
+renderer.setPixelRatio(BASE_PR);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = Q !== 'low';
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = touchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 document.getElementById('game').appendChild(renderer.domElement);
 G.renderer = renderer;
 
@@ -90,6 +100,33 @@ function setMap(id, initial = false) {
 }
 G.setMap = setMap;
 
+// ---------- ısınma ----------
+// Bir silah ya da efekt ilk kez görününce tarayıcı gölgelendiriciyi derler ve dokuyu GPU'ya yükler;
+// bu da maç ortasında anlık takılmaya ("kasma") yol açar. Hepsi yükleme ekranında bir kez yapılır.
+async function prewarm() {
+  const fx = G.effects;
+  const grp = new THREE.Group(), vgrp = new THREE.Group();
+  camera.updateMatrixWorld();
+  const ids = Object.keys(ASSETS.weapons);
+  ids.forEach((id, i) => {
+    const a = buildWeapon(id); a.position.set((i % 6) * 0.6 - 1.5, 0, -3 - Math.floor(i / 6)); grp.add(a);
+    const b = buildWeapon(id); b.position.set(0, 0, -0.5); vgrp.add(b);
+  });
+  const fl = new THREE.Sprite(fx.flameMat); fl.position.set(0, 0, -4); grp.add(fl);
+  const pooled = [fx.points, fx.flashes[0].s, fx.tracers[0].line, fx.decals[0]];
+  const was = pooled.map(o => o.visible);
+  pooled.forEach(o => { o.visible = true; });
+  grp.position.copy(camera.position); grp.quaternion.copy(camera.quaternion);
+  scene.add(grp); vmScene.add(vgrp);
+  try {
+    if (renderer.compileAsync && renderer.extensions.has('KHR_parallel_shader_compile')) { await renderer.compileAsync(scene, camera); await renderer.compileAsync(vmScene, vmCamera); }
+    else { renderer.compile(scene, camera); renderer.compile(vmScene, vmCamera); }
+    for (const t of collectTextures(grp)) renderer.initTexture(t);
+  } catch (e) { console.warn('ısınma', e); }
+  scene.remove(grp); vmScene.remove(vgrp);
+  pooled.forEach((o, i) => { o.visible = was[i]; });
+}
+
 // ---------- kurulum ----------
 const loadMsg = $('load-msg');
 async function init() {
@@ -111,7 +148,8 @@ async function init() {
   G.game = new Game(G);
   setupMenu();
   setupLobby();
-  renderer.compile(scene, camera);
+  $('loading').textContent = 'Hazırlanıyor…';
+  await prewarm();
   $('loading').classList.add('hidden');
   requestAnimationFrame(loop);
 }
@@ -136,6 +174,7 @@ function setupMenu() {
         loadMsg.textContent = 'Ayar uygulanıyor…'; setTimeout(() => location.reload(), 150);
       }
       if (key === 'touchSize') applyTouchSize();
+      if (key === 'showFps') applyFpsCounter();
       if (key === 'map') setMap(settings.map);
       if (G.net.isHost && ['difficulty', 'teamSize', 'roundsToWin', 'map'].includes(key)) pushHostSettings();
     });
@@ -331,6 +370,7 @@ function startGame() {
   enterGameUI();
   G.time = 0;
   G.game.startMatch(opts);
+  try { renderer.compile(scene, camera); } catch (e) { /* yok say */ }
   lock();
 }
 
@@ -339,6 +379,7 @@ function startClientGame(m) {
   if (m.settings && m.settings.map) setMap(m.settings.map);
   enterGameUI();
   G.game.startClient(m);
+  try { renderer.compile(scene, camera); } catch (e) { /* yok say */ }
   if (!touchMode) {
     // tarayıcı fare kilidi için tıklama ister
     G.paused = true;
@@ -439,11 +480,75 @@ window.addEventListener('pageshow', () => { if (G.net) G.net.resumed(); });
 let last = performance.now();
 let menuAng = 0;
 const tmpF = new THREE.Vector3();
+// kamera görüş konisi: ekranda olmayan karakterlerin animasyonu atlanır
+const frustum = new THREE.Frustum(), projView = new THREE.Matrix4(), tmpSphere = new THREE.Sphere();
+let frustumReady = false;
+G.inView = (pos, r) => {
+  if (!frustumReady) return true;
+  tmpSphere.center.set(pos.x, pos.y + 0.9, pos.z); tmpSphere.radius = r;
+  return frustum.intersectsSphere(tmpSphere);
+};
+function updateFrustum() {
+  camera.updateMatrixWorld();
+  projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  frustum.setFromProjectionMatrix(projView);
+  frustumReady = true;
+}
+
+// ---------- kare hızı sınırı + otomatik çözünürlük ----------
+// Menüde 30, duraklatınca 20 FPS: ekran değişmezken pil harcanmaz.
+function frameCap() {
+  const g = G.game;
+  if (!g || g.state === 'menu') return 30;
+  if (G.paused && !(G.net && G.net.role)) return 20;
+  return settings.fps || 0;
+}
+const DRS = { scale: 1, min: touchDevice ? 0.62 : 0.72, sum: 0, n: 0, good: 0, last: 0, t0: 0, cool: 0 };
+function setRenderScale(k) {
+  DRS.scale = k;
+  renderer.setPixelRatio(BASE_PR * k);
+}
+function drsTick(now, gameplay) {
+  const dtMs = DRS.last ? now - DRS.last : 0;
+  DRS.last = now;
+  if (!gameplay || !dtMs) { DRS.sum = DRS.n = 0; DRS.t0 = now; return; }
+  if (dtMs > 250) { DRS.sum = DRS.n = 0; DRS.t0 = now; return; } // takılma / sekme değişimi: ölçme
+  DRS.sum += dtMs; DRS.n++;
+  if (now - DRS.t0 < 1200) return;
+  const avg = DRS.sum / DRS.n, enough = DRS.n >= 12;
+  DRS.sum = DRS.n = 0; DRS.t0 = now;
+  if (fpsEl) fpsEl.textContent = `${Math.round(1000 / avg)} FPS · çözünürlük %${Math.round(DRS.scale * 100)}`;
+  if (!enough) return;
+  const target = 1000 / (frameCap() || 60);
+  if (now < DRS.cool) return;
+  if (avg > target * 1.22 && DRS.scale > DRS.min + 0.001) {
+    setRenderScale(Math.max(DRS.min, DRS.scale - (avg > target * 1.6 ? 0.15 : 0.08)));
+    DRS.good = 0; DRS.cool = now + 1500;
+  } else if (avg < target * 1.06) {
+    if (++DRS.good >= 4 && DRS.scale < 1) { setRenderScale(Math.min(1, DRS.scale + 0.05)); DRS.good = 0; DRS.cool = now + 2500; }
+  } else DRS.good = 0;
+}
+// FPS sayacı (Ayarlar → FPS göster)
+let fpsEl = null;
+function applyFpsCounter() {
+  if (settings.showFps && !fpsEl) { fpsEl = document.createElement('div'); fpsEl.id = 'fpsc'; fpsEl.textContent = '— FPS'; document.body.appendChild(fpsEl); }
+  else if (!settings.showFps && fpsEl) { fpsEl.remove(); fpsEl = null; }
+}
+applyFpsCounter();
 const EMPTY = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, fire: false, firePressed: false, alt: false, altPressed: false, jumpPressed: false, crouch: false, walk: false, reloadPressed: false, use: false, slot: null, gtype: null, lastPressed: false, wheel: 0, buyPressed: false, scoreboard: false };
 
+let lastDraw = 0;
 function loop(now) {
   requestAnimationFrame(loop);
+  const cap = frameCap();
+  if (cap) {
+    // bu kareyi atla: 60 Hz ekranda 30 sınırı = bir çiz bir atla; 120 Hz ekranda 60 sınırı da aynı
+    if (now - lastDraw < (1000 / cap) * 0.8) return;
+  }
+  lastDraw = now;
   frame(now, false);
+  const g = G.game;
+  drsTick(now, !!(g && g.state !== 'menu' && !G.paused));
 }
 
 function frame(now, hidden) {
@@ -505,6 +610,7 @@ function frame(now, hidden) {
   if (hidden) return;
 
   try {
+    updateFrustum();
     renderer.render(scene, camera);
     const p = game.player;
     if (p && p.alive && p.vm && p.vm.visible) {

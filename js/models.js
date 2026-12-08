@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CharRig, ViewArms, gripKind } from './rig.js';
+import { PERF, shrinkObjectTextures, shrinkTexture } from './perf.js';
 
 // Bir grubun doğrudan çocuğu olan tüm parçaları renklerini köşe rengine yazarak TEK mesh'e birleştir
 // (karakter başına çizim çağrısı ~45'ten ~10'a iner)
@@ -238,6 +239,7 @@ export async function loadAssets(onProgress) {
     if (!byUrl.has(cfg.url)) byUrl.set(cfg.url, loader.loadAsync(cfg.url));
     jobs.push(byUrl.get(cfg.url).then(gltf => {
       gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; if (o.material.map) o.material.map.anisotropy = 4; } });
+      shrinkObjectTextures(gltf.scene, PERF.weaponTex);
       loaded.weapons[id] = { scene: gltf.scene, cfg };
     }).catch(e => console.warn('Silah modeli yüklenemedi:', id, e)));
   }
@@ -265,7 +267,7 @@ function loadTexSet(spec) {
   if (!spec) return Promise.resolve(null);
   // spec: 'yol/önek' (önek_col.jpg, önek_nrm.jpg, önek_orm.jpg) veya { col, nrm, orm }
   const files = typeof spec === 'string' ? { col: spec + '_col.jpg', nrm: spec + '_nrm.jpg', orm: spec + '_orm.jpg' } : spec;
-  const ld = (url, srgb) => texLoader.loadAsync(url).then(t => { t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; });
+  const ld = (url, srgb) => texLoader.loadAsync(url).then(t => { t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; shrinkTexture(t, PERF.charTex); return t; });
   return Promise.all([ld(files.col, true), ld(files.nrm), ld(files.orm)]).then(([col, nrm, orm]) =>
     new THREE.MeshStandardMaterial({ map: col, normalMap: nrm, roughnessMap: orm, metalnessMap: orm, aoMap: orm, roughness: 1, metalness: 1 }));
 }

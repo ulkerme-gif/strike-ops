@@ -240,6 +240,16 @@ export class Character {
       this.walkPhase += dt * sp * 1.9;
       setCharacterWeapon(m, this.weaponId() === 'c4' ? 'c4' : this.weaponId());
     } else this.deathT += dt;
+    // ekranda görünmeyen karakterin iskelet animasyonu atlanır (geçen süre birikir, görününce telafi edilir);
+    // uzaktakiler yarım hızda güncellenir. Botların yapay zekâsı ve vuruş kutuları bundan etkilenmez.
+    const G = this.G;
+    if (!this.isPlayer && G.inView) {
+      const d2 = G.camera.position.distanceToSquared(this.pos);
+      let skip = d2 > 4 && !G.inView(this.pos, 2.2);
+      if (!skip && d2 > 35 * 35) skip = (this._lod = !this._lod);
+      if (skip) { this._animAcc = Math.min(0.5, (this._animAcc || 0) + dt); return; }
+      if (this._animAcc) { dt += this._animAcc; this._animAcc = 0; }
+    }
     const st = this._st || (this._st = {});
     st.speed = sp; st.vx = this.vel.x; st.vz = this.vel.z; st.yaw = this.yaw; st.pitch = this.pitch;
     st.crouch = this.crouch; st.onGround = this.onGround; st.dead = !this.alive;

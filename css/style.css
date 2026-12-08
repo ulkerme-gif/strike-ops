@@ -286,3 +286,7 @@ body.touch #netinfo { top: 74px; left: 50%; transform: translateX(-50%); white-s
   border: 2px solid #ffd36b; border-right-color: transparent; border-radius: 50%; animation: nwspin 0.8s linear infinite; }
 @keyframes nwspin { to { transform: rotate(360deg); } }
 #mp-lobby .pl.away { opacity: 0.55; }
+
+/* FPS sayacı */
+#fpsc { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 30; pointer-events: none;
+  font: 600 11px/1.2 system-ui, sans-serif; color: #cfe8cf; background: rgba(0,0,0,0.45); padding: 2px 6px; border-radius: 4px; }

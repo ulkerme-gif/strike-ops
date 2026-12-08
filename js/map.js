@@ -1,6 +1,7 @@
 // Haritayı bir ASCII ızgaradan üretir. Harita verileri js/maps/ klasöründe, temalar js/themes.js'te.
 // Hücre = 2 m. Kuzey (satır 0) genelde CT tarafı.
 import * as THREE from 'three';
+import { PERF } from './perf.js';
 import { CELL } from './config.js';
 import * as TX from './textures.js';
 import { THEMES } from './themes.js';
@@ -593,7 +594,7 @@ export function createSky(scene, renderer, quality, def) {
   scene.add(sun); scene.add(sun.target);
   if (quality !== 'low') {
     sun.castShadow = true;
-    const s = quality === 'high' ? 4096 : 2048;
+    const s = PERF.shadow || (quality === 'high' ? 4096 : 2048);
     sun.shadow.mapSize.set(s, s);
     const cam = sun.shadow.camera;
     const ext = Math.max(W, H) * CELL * 0.62 + 8;

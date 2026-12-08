@@ -67,7 +67,7 @@ export class Grenades {
     } else if (type === 'flash') {
       G.audio.flashbang(p);
       G.effects.burst(p.x, p.y, p.z, 30, 0xffffff, 6, null, 2, 0.25);
-      const L = G.effects.lights[0]; L.l.position.copy(p); L.l.intensity = 300; L.l.distance = 25; L.life = 0.12;
+      const L = G.effects.lights[0]; if (L) { L.l.position.copy(p); L.l.intensity = 300; L.l.distance = 25; L.life = 0.12; }
     } else if (type === 'smoke') {
       const dur = 17;
       G.effects.smoke(p, dur);

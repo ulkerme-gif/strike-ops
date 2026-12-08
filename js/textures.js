@@ -1,5 +1,6 @@
 // Prosedürel dokular — hiçbir resim dosyası gerektirmez.
 import * as THREE from 'three';
+import { PERF, shrinkTexture } from './perf.js';
 
 export function rng(seed) {
   let s = seed >>> 0;
@@ -16,7 +17,7 @@ function tex(c, { srgb = true, repeat = true } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = PERF.aniso;
   t.needsUpdate = true;
   return t;
 }
@@ -341,7 +342,8 @@ export async function loadMapTextures(onProgress) {
     try {
       const t = await loader.loadAsync(`textures/${k}_${kind}.jpg`);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = 8;
+      t.anisotropy = PERF.aniso;
+      if (kind !== 'col') shrinkTexture(t, PERF.mapNrm);
       if (kind === 'col') t.colorSpace = THREE.SRGBColorSpace;
       (MAPTEX[k] ||= {})[kind] = t;
     } catch (e) { console.warn('Doku yüklenemedi:', k, kind); }
@@ -353,6 +355,23 @@ export async function loadMapTextures(onProgress) {
 // Büyük düz yüzeylerde dokunun tekrar ettiği belli olmasın: aynı doku iki farklı ölçekte
 // karıştırılır ve çok düşük frekanslı bir örnekle renk dalgalanması eklenir.
 export function antiTile(mat, strength = 1) {
+  if (PERF.lite) {
+    // hafif mod: dokunun kendisi + çok düşük frekanslı tek örnekle renk dalgalanması (2 okuma)
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.atK = { value: strength };
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float atK;')
+        .replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec4 tex = texture2D( map, vMapUv );
+  float nA = dot( texture2D( map, vMapUv * 0.0313 ).rgb, vec3( 0.333 ) );
+  tex.rgb *= 1.0 + clamp( ( nA - 0.5 ) * 3.0, -1.0, 1.0 ) * 0.09 * atK;
+  diffuseColor *= tex;
+#endif`);
+    };
+    mat.customProgramCacheKey = () => 'antitileL' + strength;
+    return;
+  }
   mat.onBeforeCompile = sh => {
     sh.uniforms.atK = { value: strength };
     sh.fragmentShader = sh.fragmentShader

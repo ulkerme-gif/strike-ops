@@ -93,6 +93,18 @@ Teknik notlar:
 - **Ayarlar**: dokunmatik hassasiyet, tuş boyutu, nişan yardımı (düşmanın üstünde nişan yavaşlar), otomatik ateş.
 - iPad'e klavye ve fare bağlıysa **Ayarlar → Kontrol → Klavye + fare** seç.
 
+## Performans ve pil (iPad)
+
+Tablette oyun kendiliğinden **hafif modda** çalışır:
+- Ekranın tam piksel yoğunluğu yerine bir piksel bütçesiyle çizer; oyun yavaşlarsa çözünürlüğü kendisi düşürür (%62'ye kadar), açılınca geri yükseltir.
+- Kare hızı 60'ta sabit; menüde ve lobide 30, duraklatınca 20 FPS (ekran değişmezken pil harcanmaz).
+- Sahnede nokta ışığı yok (namlu ve yangın parlaması sadece efekt olarak), zemin dokusu daha az okunur, silah dokuları 512, karakter dokuları 1024 piksel.
+- Ekranda görünmeyen karakterlerin iskelet animasyonu atlanır, uzaktakiler yarım hızda güncellenir.
+- Bütün silah ve efektlerin gölgelendiricileri yükleme ekranında hazırlanır; maç ortasında yeni bir silah ya da bomba ilk kez görününce takılma olmaz.
+
+**Ayarlar → Kare hızı**: `30` seçersen işlemci ve ekran kartı yarı yarıya az çalışır, pil belirgin şekilde daha uzun gider (görüntü biraz daha az akıcı olur). **FPS göster** açıkken ekranın üstünde anlık FPS ve çözünürlük yazar.
+Tablette en akıcı sonuç için **Grafik: Düşük** önerilir; Orta/Yüksek gölgeleri açar.
+
 ## Silahlar
 
 Fiyatlar ve değerler CS2'den uyarlandı (`js/config.js`). Tuş = satın alma menüsündeki kısayol.
