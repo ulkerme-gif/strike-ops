@@ -175,6 +175,30 @@ const BUILDERS = {
     g.userData.hands = { r: [0, 0, 0.01] };
     return g;
   },
+  xm1014() {
+    const g = new THREE.Group();
+    B(g, 0.05, 0.075, 0.24, metalBlack(), 0, 0.01, -0.02);
+    C(g, 0.012, 0.5, metalDark(), 0, 0.035, -0.38);
+    C(g, 0.014, 0.42, metalBlack(), 0, 0.005, -0.33);
+    B(g, 0.05, 0.05, 0.18, polymer(), 0, 0.0, -0.22);
+    B(g, 0.036, 0.11, 0.045, polymer(), 0, -0.08, 0.1, -0.35);
+    B(g, 0.042, 0.075, 0.28, polymer(), 0, -0.02, 0.3, 0.12);
+    muzzle(g, 0, 0.035, -0.63);
+    g.userData.hands = { r: [0, -0.07, 0.1], l: [0, -0.03, -0.24] };
+    return g;
+  },
+  molotov() {
+    const g = new THREE.Group();
+    const glass = mat('bottle', 0x6b3a12, 0.15, 0.1);
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 14), glass); b.position.y = -0.04; g.add(b);
+    const n = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.03, 0.06, 14), glass); n.position.y = 0.06; g.add(n);
+    const rag = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.06, 8), mat('rag', 0x8a2a30, 0.9, 0)); rag.position.y = 0.11; g.add(rag);
+    muzzle(g, 0, 0.14, 0);
+    g.userData.hands = { r: [0, -0.03, 0] };
+    g.userData.wick = true;
+    return g;
+  },
+  incgrenade() { return grenade(0x8a3a28, 0.032, 0.12, true); },
   he() { return grenade(0x4a5a2a, 0.034, 0.075); },
   flash() { return grenade(0xb8b8b0, 0.028, 0.11); },
   smoke() { return grenade(0x5a5f63, 0.032, 0.12, true); },
@@ -291,26 +315,42 @@ export function buildViewArms(team) {
 export function hasModel(id) { return !!loaded.weapons[id]; }
 
 const silencerMat = () => mat('silencer', 0x1d1e20, 0.45, 0.6);
+// Kendi modeli olmayan silahlar için kodla çizilen yedekler
+const FALLBACK = { tec9: 'glock', fiveseven: 'glock', mac10: 'mp9', galil: 'ak47', famas: 'm4a1', m4a4: 'm4a1' };
+const tinted = new Map();
 export function buildWeapon(id) {
   const L = loaded.weapons[id];
   if (L) {
     const g = new THREE.Group();
-    g.add(L.scene.clone(true));
+    const sc = L.scene.clone(true);
     const cfg = L.cfg;
+    if (cfg.tint) {
+      // aynı modeli başka renge boya (malzemeler bir kez kopyalanır)
+      sc.traverse(o => {
+        if (!o.isMesh) return;
+        const k = id + '|' + o.material.uuid;
+        if (!tinted.has(k)) { const m = o.material.clone(); m.color.setRGB(cfg.tint[0], cfg.tint[1], cfg.tint[2]); tinted.set(k, m); }
+        o.material = tinted.get(k);
+      });
+    }
+    g.add(sc);
     g.userData.hands = cfg.hands;
     const m = cfg.muzzle;
     const mz = new THREE.Object3D();
     mz.position.set(m[0], m[1], m[2]);
     if (cfg.silencer) {
-      const sil = C(g, 0.0155, 0.15, silencerMat(), m[0], m[1], m[2] - 0.072, 16);
+      const [sr, sl] = Array.isArray(cfg.silencer) ? cfg.silencer : [0.0155, 0.15];
+      const sil = C(g, sr, sl, silencerMat(), m[0], m[1], m[2] - sl * 0.48, 16);
       sil.castShadow = true;
-      mz.position.z -= 0.15;
+      mz.position.z -= sl;
     }
     g.add(mz); g.userData.muzzle = mz;
     g.userData.real = true;
+    g.userData.wick = !!cfg.wick;
+    g.userData.vmOffset = cfg.vm || null; // birinci şahısta ek kaydırma [x, y, z]
     return g;
   }
-  const b = BUILDERS[id] || BUILDERS.glock;
+  const b = BUILDERS[id] || BUILDERS[FALLBACK[id]] || BUILDERS.glock;
   return b();
 }
 

@@ -26,21 +26,24 @@ export function shotDir(yaw, pitch, offYaw, offPitch, spread, out = new THREE.Ve
 }
 
 // Başka bir oyuncunun atışının görsel/işitsel efekti (ağdan gelen)
-export function showShotFx(G, s, e, k, n, w, tracer) {
+export function showShotFx(G, s, e, k, n, w, tracer, quiet) {
   const def = WEAPONS[w] || {};
   const eye = s.eyePos(new THREE.Vector3());
   const f = s.forward(new THREE.Vector3());
   const muzzle = (s.model && characterMuzzle(s.model)) || eye.addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(s.yaw) * 0.12, -0.2, -Math.sin(s.yaw) * 0.12));
   const end = new THREE.Vector3(e[0], e[1], e[2]);
   if (tracer) G.effects.tracer(muzzle, end);
-  if (def.sound !== 'silenced') G.effects.muzzle(muzzle, w === 'awp');
-  G.audio.shot(def.sound || 'pistol', muzzle);
+  if (!quiet) {
+    if (def.sound !== 'silenced') G.effects.muzzle(muzzle, w === 'awp' || !!def.pellets);
+    G.audio.shot(def.sound || 'pistol', muzzle);
+  }
   if (k === 2) G.effects.blood(end, end.clone().sub(muzzle).normalize());
   else if (k === 1 && n) G.effects.impact({ x: end.x, y: end.y, z: end.z, nx: n[0], ny: n[1], nz: n[2] });
 }
 
 // Bir mermi ateşle. Dönüş: { hitChar, part, point }
-export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
+// quiet: pompalının 2. ve sonraki saçmaları (ses/namlu ışığı ilk saçmada çıkar)
+export function fireBullet(G, shooter, origin, dir, def, muzzlePos, quiet = false) {
   const game = G.game;
   const maxDist = 150;
   const wh = raycastWorld(G.world.boxes, origin, dir, maxDist);
@@ -63,9 +66,9 @@ export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
       G.effects.blood(end, dir);
       const head = part === 'head';
       G.hud.hitmarker(head, false);
-      G.audio.hit(head, head && hitChar.helmet);
-    } else if (wh && !wet) { G.effects.impact(wh); G.audio.impact(end); }
-    G.net.send({ t: 'shot', w: def.id, e: [r2(end.x), r2(end.y), r2(end.z)], k: kind, n: normal, m: muzzlePos ? 1 : 0,
+      if (shooter._hitSnd !== G.time) { shooter._hitSnd = G.time; G.audio.hit(head, head && hitChar.helmet); }
+    } else if (wh && !wet) { G.effects.impact(wh); if (!quiet) G.audio.impact(end); }
+    G.net.send({ t: 'shot', w: def.id, e: [r2(end.x), r2(end.y), r2(end.z)], k: kind, n: normal, m: muzzlePos ? 1 : 0, q: quiet ? 1 : 0,
       h: hitChar ? { id: hitChar.id, p: part, d: r2(hitT) } : null, dir: [r3(dir.x), r3(dir.y), r3(dir.z)] });
     return { hitChar, part, point: end.clone() };
   }
@@ -77,13 +80,13 @@ export function fireBullet(G, shooter, origin, dir, def, muzzlePos) {
     G.effects.blood(end, dir);
     if (shooter.isPlayer && res) {
       G.hud.hitmarker(res.headshot, res.killed);
-      G.audio.hit(res.headshot, res.helmet);
+      if (shooter._hitSnd !== G.time) { shooter._hitSnd = G.time; G.audio.hit(res.headshot, res.helmet); }
     }
   } else if (wh && !wet) {
     G.effects.impact(wh);
-    G.audio.impact(end);
+    if (!quiet) G.audio.impact(end);
   }
-  if (game.isHost) G.net.emit({ e: 'fx', s: shooter.id, w: def.id, x: [r2(end.x), r2(end.y), r2(end.z)], k: kind, n: normal, m: muzzlePos ? 1 : 0 });
+  if (game.isHost) G.net.emit({ e: 'fx', s: shooter.id, w: def.id, x: [r2(end.x), r2(end.y), r2(end.z)], k: kind, n: normal, m: muzzlePos ? 1 : 0, q: quiet ? 1 : 0 });
   return { hitChar, part, point: end.clone(), res };
 }
 

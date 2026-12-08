@@ -9,6 +9,11 @@ const SHOTS = {
   deagle:   { lp: 3000, hp: 100, decay: 0.35, vol: 0.95, thump: 1.0, tf: 120, tail: 0.4 },
   silenced: { lp: 1600, hp: 400, decay: 0.07, vol: 0.35, thump: 0.15, tf: 220, tail: 0 },
   awp:      { lp: 2400, hp: 60, decay: 0.7, vol: 1.0, thump: 1.4, tf: 95, tail: 0.9 },
+  tec9:     { lp: 4600, hp: 220, decay: 0.15, vol: 0.65, thump: 0.45, tf: 170, tail: 0.18 },
+  mac10:    { lp: 4200, hp: 200, decay: 0.12, vol: 0.62, thump: 0.5, tf: 160, tail: 0.14 },
+  galil:    { lp: 3600, hp: 140, decay: 0.28, vol: 0.85, thump: 0.75, tf: 150, tail: 0.32 },
+  famas:    { lp: 5000, hp: 200, decay: 0.2, vol: 0.72, thump: 0.55, tf: 180, tail: 0.26 },
+  shotgun:  { lp: 2200, hp: 70, decay: 0.45, vol: 1.0, thump: 1.5, tf: 80, tail: 0.6 },
 };
 
 export class AudioSys {
@@ -145,6 +150,51 @@ export class AudioSys {
   }
 
   empty() { this.click(0.3); }
+
+  // pompalıya fişek sürme
+  shell() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(this.master, t, { type: 'bandpass', f: 1400, q: 2.5, dur: 0.045, vol: 0.35 });
+    this.noiseBurst(this.master, t + 0.05, { type: 'bandpass', f: 2600, q: 3, dur: 0.03, vol: 0.25 });
+  }
+
+  // molotof: cam kırılması + alev "püf"
+  glass(pos) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, out = this.out(pos, 6);
+    for (let i = 0; i < 6; i++) this.noiseBurst(out, t + i * 0.018 + Math.random() * 0.02, { type: 'bandpass', f: 3500 + Math.random() * 4000, q: 6, dur: 0.06 + Math.random() * 0.08, vol: 0.35 });
+    this.noiseBurst(out, t + 0.04, { f: 700, f2: 2400, dur: 0.5, vol: 0.7, attack: 0.05 });
+  }
+  fizzle(pos) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseBurst(this.out(pos, 5), t, { type: 'highpass', f: 2500, dur: 0.9, vol: 0.4, attack: 0.03 });
+  }
+
+  // yanan alan: çıtırtılı alev sesi (döngü). Dönüş: durdurma fonksiyonu
+  fire(pos, dur) {
+    if (!this.ctx) return () => {};
+    const c = this.ctx, t = c.currentTime, out = this.out(pos, 4);
+    const n = c.createBufferSource(); n.buffer = this.noise; n.loop = true;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.4);
+    g.gain.setValueAtTime(0.32, t + Math.max(0.5, dur - 0.8));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp).connect(g).connect(out);
+    n.start(t, Math.random()); n.stop(t + dur + 0.1);
+    // çıtırtılar
+    const crack = Math.min(60, Math.floor(dur * 7));
+    for (let i = 0; i < crack; i++) this.noiseBurst(out, t + 0.2 + Math.random() * (dur - 0.4), { type: 'bandpass', f: 1500 + Math.random() * 3000, q: 4, dur: 0.02 + Math.random() * 0.03, vol: 0.12 + Math.random() * 0.15 });
+    let stopped = false;
+    return () => {
+      if (stopped) return; stopped = true;
+      const now = c.currentTime;
+      try { g.gain.cancelScheduledValues(now); g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4); n.stop(now + 0.5); } catch (e) {}
+    };
+  }
 
   knife(hit) {
     if (!this.ctx) return;

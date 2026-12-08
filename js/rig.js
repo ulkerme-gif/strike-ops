@@ -215,7 +215,11 @@ export const GRIPS = {
   c4:      { r: { F: [-0.5, 0, -0.85], S: [0, 1, 0], curl: { all: 0.6, thumb: 0.3 } },
              l: { F: [0.5, 0, -0.85], S: [0, 1, 0], curl: { all: 0.6, thumb: 0.3 } } },
 };
-export const gripKind = id => ({ ak47: 'rifle', m4a1: 'rifle', awp: 'rifle', mp9: 'rifle', glock: 'pistol', usp: 'pistol', deagle: 'pistol', knife: 'knife', he: 'grenade', flash: 'grenade', smoke: 'grenade', c4: 'c4' }[id] || 'pistol');
+export const gripKind = id => ({
+  ak47: 'rifle', m4a1: 'rifle', m4a4: 'rifle', galil: 'rifle', famas: 'rifle', awp: 'rifle', xm1014: 'rifle', mp9: 'rifle', mac10: 'rifle',
+  glock: 'pistol', usp: 'pistol', deagle: 'pistol', tec9: 'pistol', fiveseven: 'pistol', knife: 'knife',
+  he: 'grenade', flash: 'grenade', smoke: 'grenade', molotov: 'grenade', incgrenade: 'grenade', c4: 'c4',
+}[id] || 'pistol');
 
 const tmpF = new THREE.Vector3(), tmpS = new THREE.Vector3();
 export function gripDirs(g, q) {

@@ -24,8 +24,10 @@ export class Input {
       if (e.ctrlKey && this.ctrlCrouch && ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'KeyR'].includes(e.code)) e.preventDefault();
       if (G.hud && G.hud.buyOpen) {
         if (e.code === 'KeyB' || e.code === 'Escape') { G.hud.toggleBuy(false); e.preventDefault(); return; }
+        // satın alma kısayolları (rakamlar + menüde yazan harfler); eşleşmezse tuş oyuna gider (WASD vb.)
         const k = e.key.length === 1 ? e.key : null;
-        if (k && /[0-9kK]/.test(k)) { G.hud.buyKey(k); return; }
+        if (k && /[0-9]/.test(k)) { G.hud.buyKey(k); return; }
+        if (k && !['w', 'a', 's', 'd'].includes(k.toLowerCase()) && G.hud.buyKey(k)) return;
       }
       if (!this.keys.has(e.code)) this.edges.add(e.code);
       this.keys.add(e.code);

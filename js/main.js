@@ -486,7 +486,7 @@ function frame(now, hidden) {
     try { G.net.tick(dt); } catch (e) { reportError('ağ', e); }
     if (hidden) return;
     try {
-      G.effects.update(dt);
+      G.effects.update(dt, G.camera.position);
       if (game.player) {
         game.player.updateCamera(camera, dt);
         if (shakeAmt > 0.001) {

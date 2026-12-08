@@ -62,6 +62,124 @@ export class Effects {
     this.smokes = [];
     this.smokeTex = TX.smokeTexture();
     this.soft = TX.softTexture('rgba(255,200,120,1)', 'rgba(255,120,30,0)');
+    // --- yangın (molotof) ---
+    this.fires = [];
+    this.flameTex = TX.flameTexture();
+    this.flameMat = new THREE.SpriteMaterial({ map: this.flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: true });
+    this.scorchMat = new THREE.MeshBasicMaterial({ map: TX.scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true });
+    this.scorches = [];
+    // yangın ışığı: ışık sayısı değişince tüm gölgelendiriciler yeniden derlenir, bu yüzden tek ışık baştan eklenir
+    this.fireLight = new THREE.PointLight(0xff7a2a, 0, 9, 1.6);
+    scene.add(this.fireLight);
+  }
+
+  // ---------- yangın ----------
+  // pos: zemin noktası, r: yarıçap (m). Dönüş: { stop() } — söndürmek için
+  fire(pos, r, dur) {
+    const F = { pos: pos.clone(), r, dur, t: 0, out: -1, flames: [], wisps: [] };
+    // zemindeki kızıl parıltı
+    F.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.soft, color: 0xff7a20, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: true }));
+    F.glow.rotation.x = -Math.PI / 2; F.glow.position.set(pos.x, pos.y + 0.04, pos.z); F.glow.scale.setScalar(r * 2.6);
+    this.scene.add(F.glow);
+    const N = 46;
+    for (let i = 0; i < N; i++) {
+      const s = new THREE.Sprite(this.flameMat.clone());
+      s.material.opacity = 0;
+      s.visible = false;
+      this.scene.add(s);
+      F.flames.push({ s, life: 0, max: 1, x: 0, z: 0, size: 1, ph: Math.random() * 6.28, delay: Math.random() * 0.5 });
+    }
+    for (let i = 0; i < 7; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, color: 0x2a2522, transparent: true, opacity: 0, depthWrite: false }));
+      this.scene.add(s);
+      F.wisps.push({ s, life: Math.random() * 2, max: 2.2 + Math.random(), x: pos.x, z: pos.z });
+    }
+    // yanık izi
+    let sc = this.scorches.find(x => !x.visible);
+    if (!sc) {
+      if (this.scorches.length < 8) { sc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.scorchMat); sc.rotation.x = -Math.PI / 2; this.scene.add(sc); this.scorches.push(sc); }
+      else sc = this.scorches[(this.scIdx = ((this.scIdx || 0) + 1) % this.scorches.length)];
+    }
+    sc.position.set(pos.x, pos.y + 0.015, pos.z); sc.scale.setScalar(r * 2.3); sc.visible = true;
+    // ilk alev patlaması
+    this.burst(pos.x, pos.y + 0.2, pos.z, 40, 0xff9a30, 5, { x: 0, y: 0.4, z: 0 }, 2, 0.6);
+    this.fires.push(F);
+    F.stop = () => { if (F.out < 0) F.out = 0; };
+    return F;
+  }
+
+  // söndürülünce: buhar
+  steam(pos) {
+    this.burst(pos.x, pos.y + 0.3, pos.z, 30, 0xd8d8d8, 2.5, { x: 0, y: 0.8, z: 0 }, -1.5, 1.4);
+  }
+
+  respawnFlame(F, f) {
+    const a = Math.random() * 6.28, rr = F.r * Math.sqrt(Math.random()) * 0.92;
+    f.x = F.pos.x + Math.cos(a) * rr; f.z = F.pos.z + Math.sin(a) * rr;
+    const edge = rr / Math.max(0.01, F.r);
+    f.size = (0.75 + Math.random() * 0.7) * (1.2 - edge * 0.5);
+    f.max = 0.4 + Math.random() * 0.45; f.life = 0;
+  }
+
+  updateFires(dt, camPos) {
+    let best = null, bd = 1e9;
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const F = this.fires[i];
+      F.t += dt;
+      let k = Math.min(1, F.t / 0.35) * Math.min(1, Math.max(0, (F.dur - F.t) / 1.2));
+      if (F.out >= 0) { F.out += dt; k *= Math.max(0, 1 - F.out / 0.5); }
+      const done = F.t >= F.dur || (F.out >= 0 && F.out >= 0.5);
+      for (const f of F.flames) {
+        if (f.delay > 0) { f.delay -= dt; continue; }
+        f.life += dt;
+        if (f.life >= f.max || !f.s.visible) { this.respawnFlame(F, f); f.s.visible = true; }
+        const u = f.life / f.max;
+        const h = f.size * 1.2 * (0.9 + 0.35 * Math.sin(F.t * 17 + f.ph)) * (1 - u * 0.5);
+        f.s.scale.set(f.size * 0.62 * (1 - u * 0.35), h, 1);
+        f.s.position.set(f.x, F.pos.y + h * 0.4 + u * 0.3, f.z);
+        f.s.material.opacity = Math.min(1, k * Math.min(1, u * 6) * (1 - u) * 2.2);
+        f.s.material.rotation = Math.sin(F.t * 3 + f.ph) * 0.12;
+      }
+      for (const w of F.wisps) {
+        w.life += dt;
+        if (w.life >= w.max) { const a = Math.random() * 6.28, rr = F.r * 0.7 * Math.random(); w.x = F.pos.x + Math.cos(a) * rr; w.z = F.pos.z + Math.sin(a) * rr; w.life = 0; }
+        const u = w.life / w.max;
+        w.s.position.set(w.x, F.pos.y + 0.8 + u * 2.8, w.z);
+        w.s.scale.setScalar(1.2 + u * 2.2);
+        w.s.material.opacity = k * 0.35 * Math.sin(u * Math.PI);
+      }
+      F.glow.material.opacity = k * (0.55 + Math.sin(F.t * 13) * 0.08 + Math.sin(F.t * 29) * 0.05);
+      if (done) {
+        this.scene.remove(F.glow); F.glow.material.dispose(); F.glow.geometry.dispose();
+        for (const f of F.flames) { this.scene.remove(f.s); f.s.material.dispose(); }
+        for (const w of F.wisps) { this.scene.remove(w.s); w.s.material.dispose(); }
+        this.fires.splice(i, 1);
+        continue;
+      }
+      const d = camPos ? camPos.distanceToSquared(F.pos) : 0;
+      if (d < bd) { bd = d; best = { F, k }; }
+    }
+    const L = this.fireLight;
+    if (best) {
+      L.position.set(best.F.pos.x, best.F.pos.y + 0.9, best.F.pos.z);
+      L.intensity = best.k * (48 + Math.sin(best.F.t * 23) * 8 + Math.sin(best.F.t * 37) * 6);
+      L.distance = 5 + best.F.r * 3.5;
+    } else L.intensity = 0;
+  }
+
+  // molotof fitilindeki küçük alev (birinci şahıs + fırlatılan şişe)
+  makeWickFlame() {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    s.center.set(0.5, 0.08);
+    s.scale.set(0.035, 0.07, 1);
+    s.userData.t = Math.random() * 10;
+    return s;
+  }
+  flickerWick(s, dt) {
+    const t = (s.userData.t += dt);
+    const k = 1 + Math.sin(t * 21) * 0.12 + Math.sin(t * 33) * 0.08;
+    s.scale.set(0.035 * (2 - k), 0.07 * k, 1);
+    s.material.rotation = Math.sin(t * 7) * 0.15;
   }
 
   clear() {
@@ -72,6 +190,10 @@ export class Effects {
     this.booms = [];
     for (const s of this.smokes) for (const sp of s.sprites) this.scene.remove(sp);
     this.smokes = [];
+    for (const F of this.fires) { this.scene.remove(F.glow); for (const f of F.flames) { this.scene.remove(f.s); f.s.material.dispose(); } for (const w of F.wisps) { this.scene.remove(w.s); w.s.material.dispose(); } }
+    this.fires = [];
+    for (const sc of this.scorches) sc.visible = false;
+    this.fireLight.intensity = 0;
   }
 
   tracer(a, b) {
@@ -160,7 +282,8 @@ export class Effects {
     this.smokes.push({ sprites, t: 0, dur: duration });
   }
 
-  update(dt) {
+  update(dt, camPos) {
+    this.updateFires(dt, camPos);
     for (const t of this.tracers) if (t.life > 0) {
       t.life -= dt;
       t.line.material.opacity = Math.max(0, t.life / 0.05) * 0.75;

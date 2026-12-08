@@ -4,7 +4,7 @@ Oyun model olmadan da tam çalışır. Daha gerçekçi görünmesi için buraya 
 
 ## Ne tür modeller işe yarar?
 
-**1. Silahlar** (en büyük görsel fark bunlarda): AK-47, M4A1, AWP, Desert Eagle, Glock, USP-S, MP9, bıçak.
+**1. Silahlar** (en büyük görsel fark bunlarda): şu an oyunda AK-47, M4A4, M4A1-S, Galil AR, FAMAS, AWP, XM1014, MAC-10, MP9, Desert Eagle, Glock, Tec-9, Five-SeveN, bıçak ve molotof modelleri var. Eksik olanlar: USP-S ve yangın bombası (şimdilik Glock ve sis bombası modelinden türetiliyor).
 - Format: `.glb` (glTF Binary). FBX'in varsa Blender'da aç, sonra `File → Export → glTF 2.0 (.glb)` ile dışa aktar.
 - Tek parça silah modeli yeterli. Kolları oyun kendisi ekler.
 - Az poligonlu (low-poly, 2–20 bin üçgen) modeller tarayıcıda en akıcı çalışır.

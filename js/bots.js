@@ -211,10 +211,7 @@ export class Bot extends Character {
     this.fireCd -= dt; this.deployT += dt; this.pauseT -= dt;
     this.updateRecoil(dt);
     const ws = this.weaponState();
-    if (this.reloadT > 0) {
-      this.reloadT -= dt;
-      if (this.reloadT <= 0 && ws) { const take = Math.min(d.mag - ws.mag, ws.reserve); ws.mag += take; ws.reserve -= take; }
-    }
+    if (this.reloadT > 0) this.tickReload(dt, d, ws);
 
     const tgt = this.target;
     const engaging = tgt && tgt.alive && this.visible && !frozen;
@@ -305,6 +302,22 @@ export class Bot extends Character {
         }
       }
     }
+    // yangından kaç / yangın sönene kadar bekle
+    if (!frozen && G.grenades.fires.length) {
+      const inFire = G.grenades.fireAt(this.pos.x, this.pos.y, this.pos.z, 0.5);
+      if (inFire) {
+        if (this.action) game.cancelAction(this);
+        let dx = this.pos.x - inFire.pos.x, dz = this.pos.z - inFire.pos.z, l = Math.hypot(dx, dz);
+        if (l < 0.2) { dx = Math.cos(this.yaw); dz = -Math.sin(this.yaw); l = 1; }
+        wx = dx / l; wz = dz / l; wish = maxS;
+        this.stuckT = 0;
+      } else if (!engaging && !this.pathDone()) {
+        const p = this.path[this.pathIdx];
+        if (G.grenades.fireAt(p.x, this.pos.y, p.z, 0.9) || G.grenades.fireAt(this.pos.x + wx * 1.2, this.pos.y, this.pos.z + wz * 1.2, 0.6)) {
+          wish = 0; this.stuckT = 0; // önündeki yol yanıyor: bekle
+        }
+      }
+    }
     // eğilme
     if (this.wantCrouch || this.action === 'defuse') this.crouch = Math.min(1, this.crouch + dt * 6);
     else this.crouch = Math.max(0, this.crouch - dt * 6);
@@ -352,7 +365,7 @@ export class Bot extends Character {
   startReload() {
     const d = this.def(); const ws = this.weaponState();
     if (!ws || ws.reserve <= 0 || ws.mag >= d.mag) return;
-    this.reloadT = d.reload;
+    this.beginReload(d);
   }
 
   tryFire(d, ws, dist, desYaw, desPitch) {
@@ -361,7 +374,9 @@ export class Bot extends Character {
       if (dist < 1.8 && this.fireCd <= 0) { this.fireCd = 0.5; G.audio.knife(knifeAttack(G, this, false)); }
       return;
     }
+    if (ws && d.shells && this.reloadT > 0 && ws.mag > 0) this.reloadT = 0; // pompalı: doldurmayı kes, ateş et
     if (!ws || this.reloadT > 0 || this.fireCd > 0 || this.pauseT > 0) return;
+    if (d.pellets && dist > 32) return; // pompalı uzağa sıkmaz
     if (ws.mag <= 0) { this.startReload(); return; }
     const errA = Math.abs(angDiff(desYaw, this.yaw)) + Math.abs(desPitch - this.pitch);
     const tol = Math.max(Math.atan2(0.3, Math.max(dist, 1)), 0.8 * D2R) * 1.6;
@@ -375,13 +390,16 @@ export class Bot extends Character {
     this.fireCd = 60 / d.rpm + (d.auto ? 0 : 0.05 + Math.random() * 0.15);
     const extra = Math.min(this.recoil, 12) * 0.006 * (1 - this.diff.sprayControl);
     const spread = this.spreadNow() + extra;
-    const dir = shotDir(this.yaw, this.pitch, 0, 0, spread, tC);
     const eye = this.eyePos(tD);
     const f = this.forward(new THREE.Vector3());
     const muzzle = characterMuzzle(this.model) || eye.clone().addScaledVector(f, 0.65).add(new THREE.Vector3(Math.cos(this.yaw) * 0.12, -0.2, -Math.sin(this.yaw) * 0.12));
-    fireBullet(G, this, eye, dir, d, muzzle);
+    const n = d.pellets || 1;
+    for (let i = 0; i < n; i++) {
+      const dir = shotDir(this.yaw, this.pitch, 0, 0, spread, tC);
+      fireBullet(G, this, eye, dir, d, i === 0 || Math.random() < 0.4 ? muzzle : null, i > 0);
+    }
     this.recoil += 1; this.lastShot = G.time;
-    if (d.sound !== 'silenced') G.effects.muzzle(muzzle, d.id === 'awp');
+    if (d.sound !== 'silenced') G.effects.muzzle(muzzle, d.id === 'awp' || !!d.pellets);
     G.audio.shot(d.sound, muzzle);
     G.soundEvent(this.pos, 'shot', this.team, d.sound === 'silenced' ? 12 : 45);
     this.burst++;

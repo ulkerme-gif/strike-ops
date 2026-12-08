@@ -11,7 +11,7 @@ import { NET } from './net-config.js';
 
 const PREFIX = 'strikeops-v1-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const VERSION = 1;
+const VERSION = 2;   // v7: yeni silahlar + molotof (eski sürümle aynı odaya girilmesin)
 const HOST_SILENCE = 20000;     // host: oyuncudan bu kadar ses gelmezse "koptu" say
 const CLIENT_SILENCE = 12000;   // oyuncu: hosttan bu kadar ses gelmezse yeniden bağlan
 const GRACE_MATCH = 90000;      // host: maçta kopan oyuncunun yeri

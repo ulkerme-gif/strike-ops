@@ -1,6 +1,6 @@
 // Maç / raunt yönetimi, ekonomi, bomba, takım stratejisi + çok oyunculu senkronizasyon
 import * as THREE from 'three';
-import { ROUND, ECON, WEAPONS, BOT_NAMES, TEAM_NAMES, CELL, PHYS } from './config.js';
+import { ROUND, ECON, WEAPONS, BOT_NAMES, TEAM_NAMES, CELL, PHYS, GRENADES } from './config.js';
 import { Player } from './player.js';
 import { Bot } from './bots.js';
 import { RemotePlayer, NetChar } from './netchars.js';
@@ -250,22 +250,36 @@ export class Game {
   }
 
   botBuy(b) {
-    const rifle = b.team === 'T' ? 'ak47' : 'm4a1';
+    const T = b.team === 'T';
+    // her botun kendi M4 tercihi (M4A4 / M4A1-S)
+    if (!b.m4pref) b.m4pref = Math.random() < 0.5 ? 'm4a4' : 'm4a1';
+    const rifle = T ? 'ak47' : b.m4pref;
+    const cheap = T ? 'galil' : 'famas';
+    const smg = T ? 'mac10' : 'mp9';
+    const pistol = T ? 'tec9' : 'fiveseven';
+    const P = id => WEAPONS[id].price;
     const teamAwp = this.chars.some(c => c.team === b.team && c.inv.primary && c.inv.primary.id === 'awp');
     const pistolRound = this.round === 1;
+    const force = this.lossStreak[b.team] >= 2;
+    const r = Math.random();
     if (!b.inv.primary && !pistolRound) {
-      if (b.money >= 4750 + 650 && !teamAwp && Math.random() < 0.3) this.buy(b, 'awp');
-      else if (b.money >= WEAPONS[rifle].price + 650) this.buy(b, rifle);
-      else if (b.money >= WEAPONS[rifle].price && Math.random() < 0.5) this.buy(b, rifle);
-      else if (b.money >= 1250 + 650 && b.money < 2700 && this.lossStreak[b.team] >= 2 && Math.random() < 0.5) this.buy(b, 'mp9');
+      if (b.money >= P('awp') + 650 && !teamAwp && r < 0.3) this.buy(b, 'awp');
+      else if (b.money >= P(rifle) + 650) this.buy(b, rifle);
+      else if (b.money >= P(rifle) && r < 0.5) this.buy(b, rifle);
+      else if (b.money >= P(cheap) + 650 && (force || r < 0.45)) this.buy(b, cheap);
+      else if (b.money >= P('xm1014') + 650 && force && r < 0.15) this.buy(b, 'xm1014');
+      else if (b.money >= P(smg) + 650 && b.money < 2700 && force && r < 0.6) this.buy(b, smg);
     }
     if (pistolRound) {
-      if (Math.random() < 0.5) this.buy(b, 'vest');
-      else if (Math.random() < 0.5) this.buy(b, 'deagle');
+      if (r < 0.45) this.buy(b, 'vest');
+      else if (r < 0.7) this.buy(b, pistol);
+      else if (r < 0.85) this.buy(b, 'deagle');
     } else {
       if (b.money >= 1000 && !(b.armor >= 100 && b.helmet)) this.buy(b, 'vesthelm');
       else if (b.money >= 650 && b.armor < 100) this.buy(b, 'vest');
-      if (b.inv.secondary && b.inv.secondary.id !== 'deagle' && b.money > 2500 && Math.random() < 0.3) this.buy(b, 'deagle');
+      const sec = b.inv.secondary && b.inv.secondary.id;
+      if (sec !== 'deagle' && b.money > 2500 && Math.random() < 0.3) this.buy(b, 'deagle');
+      else if (!b.inv.primary && sec === b.defaultPistol() && b.money >= P(pistol) && Math.random() < 0.5) this.buy(b, pistol);
     }
     if (b.team === 'CT' && b.money >= 400 && Math.random() < 0.6) this.buy(b, 'kit');
   }
@@ -620,7 +634,7 @@ export class Game {
     const c = this.byNet.get(netId);
     if (!c) return null;
     const inv = c.inv, w = x => x ? [x.id, x.mag, x.reserve] : null;
-    return { iq: c.invSeq || 0, ir: c.invReset || 0, inv: { p: w(inv.primary), s: w(inv.secondary), he: inv.he, fl: inv.flash, sm: inv.smoke } };
+    return { iq: c.invSeq || 0, ir: c.invReset || 0, inv: { p: w(inv.primary), s: w(inv.secondary), g: GRENADES.map(t => inv[t] || 0) } };
   }
 
   remoteState(netId, m) {
@@ -635,9 +649,10 @@ export class Game {
     const def = WEAPONS[m.w];
     if (!def || !def.damage) return;
     c.remoteWeapon = m.w;
-    this.G.soundEvent(c.pos, 'shot', c.team, def.sound === 'silenced' ? 12 : 45);
-    showShotFx(this.G, c, m.e, m.k, m.n, m.w, m.m);
-    this.net.emit({ e: 'fx', s: c.id, w: m.w, x: m.e, k: m.k, n: m.n, m: m.m }, netId);
+    const q = m.q ? 1 : 0;
+    if (!q) this.G.soundEvent(c.pos, 'shot', c.team, def.sound === 'silenced' ? 12 : 45);
+    showShotFx(this.G, c, m.e, m.k, m.n, m.w, m.m, q);
+    this.net.emit({ e: 'fx', s: c.id, w: m.w, x: m.e, k: m.k, n: m.n, m: m.m, q }, netId);
     if (m.h) {
       const t = this.byId.get(m.h.id);
       if (t && t.alive && t.team !== c.team && PARTS.has(m.h.p)) {
@@ -661,7 +676,7 @@ export class Game {
 
   remoteNade(netId, m) {
     const c = this.byNet.get(netId);
-    if (!c || !c.alive || !['he', 'flash', 'smoke'].includes(m.ty) || c.inv[m.ty] <= 0) return;
+    if (!c || !c.alive || !GRENADES.includes(m.ty) || c.inv[m.ty] <= 0) return;
     c.inv[m.ty]--;
     this.G.grenades.throw(c, m.ty, new THREE.Vector3(...m.o), new THREE.Vector3(...m.v));
   }
@@ -778,7 +793,7 @@ export class Game {
     const gotPrimary = np && (!oldP || oldP.id !== np.id) && !full;
     const gotSecondary = ns && (!oldS || oldS.id !== ns.id) && !full;
     p.inv.primary = np; p.inv.secondary = ns;
-    p.inv.he = me.inv.he; p.inv.flash = me.inv.fl; p.inv.smoke = me.inv.sm;
+    GRENADES.forEach((t, i) => { p.inv[t] = (me.inv.g && me.inv.g[i]) || 0; });
     if (gotPrimary) p.switchTo('primary', true);
     else if (gotSecondary) p.switchTo('secondary', true);
     if (full) p.slot = p.bestSlot();
@@ -798,9 +813,10 @@ export class Game {
         if (k === p && v !== p) G.audio.ui('kill');
         break;
       }
-      case 'fx': { const s = C(m.s); if (s) showShotFx(G, s, m.x, m.k, m.n, m.w, m.m); break; }
+      case 'fx': { const s = C(m.s); if (s) showShotFx(G, s, m.x, m.k, m.n, m.w, m.m, m.q); break; }
       case 'nade': G.grenades.throwVisual(m.id, m.ty, m.o, m.v); break;
-      case 'det': G.grenades.detonateVisual(m.id, m.ty, m.p); break;
+      case 'det': G.grenades.detonateVisual(m.id, m.ty, m.p, m.f); break;
+      case 'fireout': G.grenades.fireOut(m.id, false); break;
       case 'hurt': if (p.alive) p.onHurt(m.d, C(m.a)); break;
       case 'flash': p.flashed(m.d); break;
       case 'msg': if (m.k === 'big') G.hud.bigMessage(m.x, m.d, m.c); else G.hud.notice(m.x, m.d); break;

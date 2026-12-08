@@ -286,6 +286,48 @@ export function flashTexture() {
   return tex(c, { repeat: false });
 }
 
+// Alev dili (molotof yangını, fitil)
+let _flame = null;
+export function flameTexture() {
+  if (_flame) return _flame;
+  const W = 64, H = 128, c = cv(W, H), x = c.getContext('2d');
+  // damla biçimli alev: altta geniş ve parlak, yukarı doğru incelen
+  for (let i = 0; i < 3; i++) {
+    const k = 1 - i * 0.28;
+    const g = x.createRadialGradient(W / 2, H * 0.78, 2, W / 2, H * 0.7, H * 0.55 * k);
+    g.addColorStop(0, i === 2 ? 'rgba(255,250,220,1)' : 'rgba(255,230,140,0.9)');
+    g.addColorStop(0.35, 'rgba(255,150,40,0.75)');
+    g.addColorStop(0.7, 'rgba(220,60,10,0.25)');
+    g.addColorStop(1, 'rgba(160,20,0,0)');
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(W / 2, H * (0.05 + i * 0.12));
+    x.bezierCurveTo(W * (0.95 - i * 0.12), H * 0.45, W * (0.92 - i * 0.1), H * 0.95, W / 2, H * 0.97);
+    x.bezierCurveTo(W * (0.08 + i * 0.1), H * 0.95, W * (0.05 + i * 0.12), H * 0.45, W / 2, H * (0.05 + i * 0.12));
+    x.fill();
+  }
+  return (_flame = tex(c, { repeat: false }));
+}
+
+// Yanık izi (zemindeki kararmış daire)
+let _scorch = null;
+export function scorchTexture() {
+  if (_scorch) return _scorch;
+  const S = 256, c = cv(S), x = c.getContext('2d');
+  const R = rng(91);
+  for (let i = 0; i < 60; i++) {
+    const a = R() * 6.28, r = Math.pow(R(), 0.7) * S * 0.36, s = S * (0.05 + R() * 0.12);
+    const px = S / 2 + Math.cos(a) * r, py = S / 2 + Math.sin(a) * r;
+    const g = x.createRadialGradient(px, py, 0, px, py, s);
+    g.addColorStop(0, 'rgba(12,10,8,0.55)'); g.addColorStop(1, 'rgba(12,10,8,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, s, 0, 7); x.fill();
+  }
+  const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S * 0.48);
+  g.addColorStop(0, 'rgba(8,6,5,0.75)'); g.addColorStop(0.6, 'rgba(15,12,10,0.45)'); g.addColorStop(1, 'rgba(20,16,12,0)');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  return (_scorch = tex(c, { repeat: false }));
+}
+
 // ---------- Fotogerçekçi harita dokuları (textures/ klasörü) ----------
 // Dosyalar yoksa harita prosedürel dokularla açılır.
 const MAP_SETS = ['ground', 'stone', 'plaster', 'concrete', 'site', 'plat', 'planks', 'crate'];

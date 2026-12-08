@@ -3,9 +3,9 @@
 Tarayıcıda çalışan, CS:GO tarzı birinci şahıs nişancı oyunu:
 - **Botlara karşı** 1v1'den 5v5'e maç
 - **Çok oyunculu**: oda kodu ile arkadaşlarınla oyna. Boş yerleri botlar doldurur.
-- Bomba kurma ve imha etme, ekonomi, satın alma menüsü, sprey deseni, HE/flaş/sis bombaları, radar, skor tablosu
+- Bomba kurma ve imha etme, ekonomi, satın alma menüsü, sprey deseni, HE/flaş/sis/molotof bombaları, radar, skor tablosu
 - **Tablet desteği**: kayan joystick, sürükleyerek nişan alma, silah çubuğu, nişan yardımı, isteğe bağlı otomatik ateş
-- **Gerçek silah modelleri** (AK-47, M4A1, AWP, MP9, Deagle, Glock, bıçak, bombalar, C4)
+- **19 silah + 5 bomba**, hepsi gerçek 3B modellerle (aşağıdaki tabloya bak)
 
 Build adımı yok. Bu klasörün içeriğini bir GitHub reposunun köküne koyup GitHub Pages'i açman yeterli.
 
@@ -80,7 +80,7 @@ Teknik notlar:
 | 1 / 2 / 3 / 4 / 5 | Ana silah / tabanca / bıçak / bombalar / C4 |
 | Q | Son kullanılan silah |
 | E (basılı tut) | Bomba kur (T) / imha et (CT) |
-| B | Satın alma menüsü (menüdeyken rakam tuşlarıyla da alınır) |
+| B | Satın alma menüsü (menüdeyken düğmelerde yazan tuşlarla da alınır: 1–9 silahlar, Y/U zırh, K kit, G/F/V/T bombalar) |
 | Tab | Skor tablosu |
 | Esc | Duraklat |
 
@@ -92,6 +92,29 @@ Teknik notlar:
 - **İkinci tuş**: silaha göre değişir (AWP'de DÜRBÜN, bıçakta AĞIR, bombada YAKIN atış).
 - **Ayarlar**: dokunmatik hassasiyet, tuş boyutu, nişan yardımı (düşmanın üstünde nişan yavaşlar), otomatik ateş.
 - iPad'e klavye ve fare bağlıysa **Ayarlar → Kontrol → Klavye + fare** seç.
+
+## Silahlar
+
+Fiyatlar ve değerler CS2'den uyarlandı (`js/config.js`). Tuş = satın alma menüsündeki kısayol.
+
+| Tuş | T | CT | Fiyat | Not |
+|---|---|---|---|---|
+| 1 | Glock-18 | USP-S | $200 | başlangıç tabancası |
+| 2 | Tec-9 | Five-SeveN | $500 | koşarken isabetli, zırhı iyi deler |
+| 3 | Desert Eagle | Desert Eagle | $700 | tek atışta kafa |
+| 4 | MAC-10 | MP9 | $1050 / $1250 | leş başı $600 |
+| 5 | Galil AR | FAMAS | $1800 / $2050 | ucuz tüfek (yarım alım turları) |
+| 6 | AK-47 | M4A4 | $2700 / $2900 | |
+| 7 | — | M4A1-S | $2900 | susturuculu, 20 mermi, daha isabetli |
+| 8 | XM1014 | XM1014 | $2000 | pompalı: tek atışta 6 saçma, fişekler tek tek dolar (ateş edince dolum kesilir), leş başı $900 |
+| 9 | AWP | AWP | $4750 | |
+| T | Molotof | Yangın Bombası | $400 / $500 | yere çarpınca 7 sn yanan alan; sis bombası söndürür |
+
+**Molotof / yangın bombası**
+- Duvardan seker, yere ya da bir kutunun üstüne çarptığı an kırılır. 2 saniye yere değmezse havada söner.
+- ~5,5 m çapında alan 7 saniye yanar; içinde duran saniyede 40 hasar alır (zırh korumaz). Takım arkadaşına zarar vermez, atana verir.
+- Sis bombası yangının üstüne atılırsa yangın söner; sisin içine atılan molotof hiç tutuşmaz. Suya düşen de söner.
+- Botlar yangının içindeyse dışarı kaçar, yolları yanıyorsa sönmesini bekler.
 
 ## Dosya yapısı
 
@@ -144,12 +167,19 @@ Her harita kendi ışığı, gökyüzü, malzemeleri ve süsleriyle gelir: pence
 
 `models/weapons/` klasöründeki silahlar senin gönderdiğin FBX dosyalarından dönüştürüldü:
 - Dokular küçültülüp GLB dosyasının içine gömüldü.
-- Ağır modeller sadeleştirildi (Glock 75 bin → 14 bin üçgen, bıçak 76 bin → 12 bin, sis 53 bin → 6 bin).
+- Ağır modeller sadeleştirildi (Glock 75 bin → 14 bin üçgen, bıçak 76 bin → 12 bin, sis 53 bin → 6 bin, Galil 28 bin → 12 bin, Benelli 25 bin → 11 bin).
 - Hepsinin yönü ve ölçüsü düzeltildi.
 
 | Silah | Kaynak |
 |---|---|
 | AK-47, M4A1, AWP, MP9, Desert Eagle, Glock-17 | gönderilen FBX + dokular |
+| Tec-9, MAC-10, Galil AR, FAMAS | gönderilen FBX + dokular (MAC-10'un şarjörü kabzaya yerleştirildi, FAMAS'a pişirilmiş AO eklendi) |
+| M4A4 | Zbroyar Z-15 (AR-15 ailesi); 15 ayrı doku tek dokuya (atlas) toplandı |
+| Five-SeveN | gönderilen FBX; dokuları gelmediği için parça parça renk + Blender'da pişirilmiş gölge (AO) |
+| XM1014 | Benelli M4 Super 90 (gerçek XM1014 budur); dokusu gelmediği için mat siyah + pişirilmiş AO |
+| Molotof | molotov.fbx + dokular; elde ve havada fitili yanar |
+| Yangın Bombası | ayrı model yok: sis bombası modeli kırmızıya boyandı |
+| M4A1-S | M4 modeli + susturucu |
 | Bıçak | Format.fbx (karambit) |
 | HE, flaş (M84), sis | gönderilen FBX + dokular |
 | C4 | sale.zip içindeki bomb.fbx |

@@ -1,8 +1,8 @@
 // Ekran arayüzü: can, cephane, zaman, radar, öldürme akışı, satın alma, skor tablosu
-import { WEAPONS, SHOP, ROUND, TEAM_NAMES, CELL } from './config.js';
+import { WEAPONS, SHOP, SHOP_CATS, ROUND, TEAM_NAMES, CELL, GRENADES } from './config.js';
 
 const $ = id => document.getElementById(id);
-const WNAME = { knife: 'BIÇAK', c4: 'C4', he: 'HE', flash: 'FLAŞ', smoke: 'SİS' };
+const WNAME = { knife: 'BIÇAK', c4: 'C4', he: 'HE', flash: 'FLAŞ', smoke: 'SİS', molotov: 'MOLOTOF', incgrenade: 'YANGIN' };
 const wShort = id => (WEAPONS[id] ? WEAPONS[id].name : id).toUpperCase();
 
 export class Hud {
@@ -115,18 +115,18 @@ export class Hud {
   renderBuy() {
     const game = this.G.game, p = game.player;
     const items = SHOP.filter(s => !s.team || s.team === p.team);
-    const cats = [['TABANCALAR', ['glock', 'usp', 'deagle']], ['SİLAHLAR', ['mp9', 'ak47', 'm4a1', 'awp']], ['EKİPMAN', ['vest', 'vesthelm', 'kit']], ['BOMBALAR', ['he', 'flash', 'smoke']]];
     let html = '';
-    for (const [title, ids] of cats) {
+    for (const [title, ids] of SHOP_CATS) {
       const list = items.filter(i => ids.includes(i.id));
       if (!list.length) continue;
-      html += `<div class="cat">${title}</div>`;
+      html += `<div class="col"><div class="cat">${title}</div>`;
       for (const it of list) {
         const name = it.name || WEAPONS[it.id].name;
         const price = game.itemPrice(p, it.id);
         const owned = (WEAPONS[it.id] && WEAPONS[it.id].slot !== 'grenade' && p.inv[WEAPONS[it.id].slot] && p.inv[WEAPONS[it.id].slot].id === it.id) || (it.id === 'kit' && p.defuseKit) || (it.id === 'vesthelm' && p.helmet && p.armor >= 100) || (it.id === 'vest' && p.armor >= 100);
         html += `<button class="item ${price > p.money ? 'no' : ''} ${owned ? 'owned' : ''}" data-id="${it.id}"><span><span class="k">${it.key}</span>${name}</span><span class="p">$${price}</span></button>`;
       }
+      html += '</div>';
     }
     this.el['buy-items'].innerHTML = html;
     this.el['buy-items'].querySelectorAll('button').forEach(b => b.onclick = () => this.buyItem(b.dataset.id));
@@ -151,6 +151,7 @@ export class Hud {
     const p = this.G.game.player;
     const it = SHOP.find(s => s.key.toLowerCase() === key.toLowerCase() && (!s.team || s.team === p.team));
     if (it) this.buyItem(it.id);
+    return !!it;
   }
 
   // ---------- skor tablosu ----------
@@ -207,13 +208,13 @@ export class Hud {
       el.mag.classList.toggle('low', ws ? ws.mag <= Math.ceil(WEAPONS[ws.id].mag * 0.2) : false);
     });
     this.set('wname', d.name + (p.reloadT > 0 ? ' · şarjör' : ''), v => { el['weapon-name'].textContent = v.toUpperCase(); });
-    const invKey = [p.inv.primary && p.inv.primary.id, p.inv.secondary && p.inv.secondary.id, p.inv.he, p.inv.flash, p.inv.smoke, p.hasBomb, p.slot, p.grenadeType].join(',');
+    const invKey = [p.inv.primary && p.inv.primary.id, p.inv.secondary && p.inv.secondary.id, ...GRENADES.map(t => p.inv[t]), p.hasBomb, p.slot, p.grenadeType].join(',');
     this.set('inv', invKey, () => {
       const rows = [];
       if (p.inv.primary) rows.push(['1', WEAPONS[p.inv.primary.id].name, p.slot === 'primary']);
       if (p.inv.secondary) rows.push(['2', WEAPONS[p.inv.secondary.id].name, p.slot === 'secondary']);
       rows.push(['3', 'Bıçak', p.slot === 'knife']);
-      const g = ['he', 'flash', 'smoke'].filter(t => p.inv[t] > 0).map(t => WNAME[t] + (p.inv[t] > 1 ? '×' + p.inv[t] : '')).join(' ');
+      const g = GRENADES.filter(t => p.inv[t] > 0).map(t => WNAME[t] + (p.inv[t] > 1 ? '×' + p.inv[t] : '')).join(' ');
       if (g) rows.push(['4', g, p.slot === 'grenade']);
       if (p.hasBomb) rows.push(['5', 'C4', p.slot === 'bomb']);
       el.inv.innerHTML = rows.map(([k, n, s]) => `<div class="${s ? 'sel' : ''}"><span class="k">${k}</span>${n}</div>`).join('');
@@ -286,14 +287,14 @@ export class Hud {
   updateTouch(p, game) {
     const el = this.el;
     // silah çubuğu
-    const key = [p.alive, p.slot, p.grenadeType, p.inv.primary && p.inv.primary.id, p.inv.secondary && p.inv.secondary.id, p.inv.he, p.inv.flash, p.inv.smoke, p.hasBomb].join(',');
+    const key = [p.alive, p.slot, p.grenadeType, p.inv.primary && p.inv.primary.id, p.inv.secondary && p.inv.secondary.id, ...GRENADES.map(t => p.inv[t]), p.hasBomb].join(',');
     this.set('tbar', key, () => {
       if (!p.alive) { el['t-weapons'].innerHTML = ''; return; }
       const b = [];
       if (p.inv.primary) b.push(`<button data-slot="1" class="${p.slot === 'primary' ? 'sel' : ''}">${WEAPONS[p.inv.primary.id].name}</button>`);
       if (p.inv.secondary) b.push(`<button data-slot="2" class="${p.slot === 'secondary' ? 'sel' : ''}">${WEAPONS[p.inv.secondary.id].name}</button>`);
       b.push(`<button data-slot="3" class="${p.slot === 'knife' ? 'sel' : ''}">Bıçak</button>`);
-      for (const g of ['he', 'flash', 'smoke']) if (p.inv[g] > 0) b.push(`<button data-slot="4" data-g="${g}" class="${p.slot === 'grenade' && p.grenadeType === g ? 'sel' : ''}">${WNAME[g]}${p.inv[g] > 1 ? '×' + p.inv[g] : ''}</button>`);
+      for (const g of GRENADES) if (p.inv[g] > 0) b.push(`<button data-slot="4" data-g="${g}" class="${p.slot === 'grenade' && p.grenadeType === g ? 'sel' : ''}">${WNAME[g]}${p.inv[g] > 1 ? '×' + p.inv[g] : ''}</button>`);
       if (p.hasBomb) b.push(`<button data-slot="5" class="${p.slot === 'bomb' ? 'sel' : ''}">C4</button>`);
       el['t-weapons'].innerHTML = b.join('');
     });

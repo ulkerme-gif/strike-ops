@@ -1,10 +1,15 @@
 // Oyuncu ve botların ortak temel sınıfı: can, zırh, envanter, vuruş kutuları
 import * as THREE from 'three';
-import { PHYS, WEAPONS, PATTERNS, D2R } from './config.js';
+import { PHYS, WEAPONS, PATTERNS, D2R, GRENADES } from './config.js';
 import { buildCharacter, setCharacterWeapon, animateCharacter } from './models.js';
 import { rayBox, raySphere } from './physics.js';
 
 const tmpBox = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+export function emptyInventory() {
+  const o = { primary: null, secondary: null };
+  for (const g of GRENADES) o[g] = 0;
+  return o;
+}
 
 export class Character {
   constructor(G, team, name) {
@@ -16,7 +21,7 @@ export class Character {
     this.alive = true; this.crouch = 0; this.onGround = true;
     this.hw = PHYS.halfWidth; this.height = PHYS.standHeight;
     this.money = 800; this.kills = 0; this.deaths = 0;
-    this.inv = { primary: null, secondary: null, he: 0, flash: 0, smoke: 0 };
+    this.inv = emptyInventory();
     this.slot = 'secondary'; this.grenadeType = 'he';
     this.hasBomb = false; this.defuseKit = false;
     this.model = buildCharacter(team);
@@ -74,7 +79,7 @@ export class Character {
     this.inv[d.slot] = { id, mag: d.mag, reserve: d.reserve };
   }
   resetLoadout() {
-    this.inv = { primary: null, secondary: null, he: 0, flash: 0, smoke: 0 };
+    this.inv = emptyInventory();
     this.invReset = (this.invReset || 0) + 1;
     this.give(this.defaultPistol());
     this.armor = 0; this.helmet = false; this.defuseKit = false;
@@ -92,7 +97,30 @@ export class Character {
   weaponState() { return this.slot === 'primary' ? this.inv.primary : this.slot === 'secondary' ? this.inv.secondary : null; }
   def() { return WEAPONS[this.weaponId()]; }
   bestSlot() { return this.inv.primary ? 'primary' : this.inv.secondary ? 'secondary' : 'knife'; }
-  grenadeCount() { return this.inv.he + this.inv.flash + this.inv.smoke; }
+  grenadeCount() { let n = 0; for (const g of GRENADES) n += this.inv[g] || 0; return n; }
+
+  // ---------- şarjör değiştirme (pompalıda fişekler tek tek) ----------
+  beginReload(d) {
+    this.shellReload = !!d.shells;
+    this.reloadT = d.shells ? d.reloadStart + d.reloadShell : d.reload;
+    this.reloadTotal = this.reloadT;
+  }
+  // true: bir fişek/şarjör yerine oturdu
+  tickReload(dt, d, ws) {
+    if (this.reloadT <= 0) return false;
+    this.reloadT -= dt;
+    if (this.reloadT > 0) return false;
+    this.reloadT = 0;
+    if (!ws) return false;
+    if (d.shells) {
+      if (ws.reserve > 0 && ws.mag < d.mag) { ws.mag++; ws.reserve--; }
+      if (ws.mag < d.mag && ws.reserve > 0) { this.reloadT = d.reloadShell; this.reloadTotal = d.reloadShell; }
+      return true;
+    }
+    const take = Math.min(d.mag - ws.mag, ws.reserve);
+    ws.mag += take; ws.reserve -= take;
+    return true;
+  }
 
   moveSpeed() {
     const d = this.def();

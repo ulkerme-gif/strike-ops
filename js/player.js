@@ -1,6 +1,6 @@
 // Yerel oyuncu: hareket, silah kullanımı, birinci şahıs silah modeli, kamera
 import * as THREE from 'three';
-import { PHYS, WEAPONS, D2R } from './config.js';
+import { PHYS, WEAPONS, D2R, GRENADES } from './config.js';
 import { Character } from './character.js';
 import { moveBody, overlapBox, raycastWorld, lineClear } from './physics.js';
 import { buildViewmodel, buildViewArms } from './models.js';
@@ -24,9 +24,14 @@ const VM_ROT = {
   pistol: [0.02, 0.08, 0.0], knife: [0.1, 0.3, -0.45], grenade: [0.1, 0.1, 0], c4: [0.15, 0, 0],
 };
 export { VM_BASE, VM_ROT };
-const vmKind = id => ({ ak47: 'rifle', m4a1: 'rifle', awp: 'awp', mp9: 'smg', glock: 'pistol', usp: 'pistol', deagle: 'pistol', knife: 'knife', he: 'grenade', flash: 'grenade', smoke: 'grenade', c4: 'c4' }[id] || 'pistol');
+const vmKind = id => ({
+  ak47: 'rifle', m4a1: 'rifle', m4a4: 'rifle', galil: 'rifle', famas: 'rifle', xm1014: 'rifle', awp: 'awp', mp9: 'smg', mac10: 'smg',
+  glock: 'pistol', usp: 'pistol', deagle: 'pistol', tec9: 'pistol', fiveseven: 'pistol', knife: 'knife',
+  he: 'grenade', flash: 'grenade', smoke: 'grenade', molotov: 'grenade', incgrenade: 'grenade', c4: 'c4',
+}[id] || 'pistol');
 
 const BASE_FOV = 74;
+const ZERO3 = [0, 0, 0];
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpC = new THREE.Vector3();
 
 export class Player extends Character {
@@ -63,11 +68,11 @@ export class Player extends Character {
     if (slot === 'grenade') {
       if (this.slot === 'grenade') {
         // bombalar arasında dolaş
-        const order = ['he', 'flash', 'smoke'];
+        const order = GRENADES, n = order.length;
         let i = order.indexOf(this.grenadeType);
-        for (let k = 1; k <= 3; k++) { const t = order[(i + k) % 3]; if (this.inv[t] > 0) { this.grenadeType = t; break; } }
+        for (let k = 1; k <= n; k++) { const t = order[(i + k) % n]; if (this.inv[t] > 0) { this.grenadeType = t; break; } }
       } else if (this.inv[this.grenadeType] <= 0) {
-        this.grenadeType = ['he', 'flash', 'smoke'].find(t => this.inv[t] > 0) || 'he';
+        this.grenadeType = GRENADES.find(t => this.inv[t] > 0) || 'he';
       }
     } else if (slot === this.slot) return;
     if (slot !== this.slot) this.lastSlot = this.slot;
@@ -97,6 +102,12 @@ export class Player extends Character {
     this.G.vmScene.add(this.vm);
     if (this.vm.userData.muzzle) {
       this.vm.userData.muzzle.add(this.vmFlash);
+      // molotof: yanan fitil
+      if (this.vm.userData.weapon && this.vm.userData.weapon.userData.wick) {
+        if (!this.wickFlame) this.wickFlame = this.G.effects.makeWickFlame();
+        this.vm.userData.muzzle.add(this.wickFlame);
+        this.wickFlame.visible = true;
+      } else if (this.wickFlame) this.wickFlame.visible = false;
     }
   }
 
@@ -256,13 +267,7 @@ export class Player extends Character {
     this.updateRecoil(dt);
     const ws = this.weaponState();
 
-    if (this.reloadT > 0) {
-      this.reloadT -= dt;
-      if (this.reloadT <= 0 && ws) {
-        const need = d.mag - ws.mag, take = Math.min(need, ws.reserve);
-        ws.mag += take; ws.reserve -= take;
-      }
-    }
+    if (this.reloadT > 0 && this.tickReload(dt, d, ws) && d.shells) G.audio.shell();
     if (this.rescope && this.fireCd <= 0 && this.reloadT <= 0 && d.id === 'awp') { this.scope = this.rescope; this.rescope = 0; }
     if (this.throwT > 0) {
       this.throwT -= dt;
@@ -295,6 +300,8 @@ export class Player extends Character {
       G.audio.click(0.2);
     }
     const trigger = d.auto ? inp.fire : inp.firePressed;
+    // pompalı: ateşe basınca fişek doldurmayı yarıda kes
+    if (d.shells && this.reloadT > 0 && inp.firePressed && ws && ws.mag > 0) { this.reloadT = 0; this.fireCd = Math.max(this.fireCd, 0.12); }
     if (trigger && ready && this.fireCd <= 0 && this.reloadT <= 0) {
       if (ws.mag <= 0) {
         G.audio.empty(); this.fireCd = 0.25;
@@ -307,9 +314,9 @@ export class Player extends Character {
 
   startReload() {
     const d = this.def();
-    this.reloadT = d.reload; this.reloadTotal = d.reload;
+    this.beginReload(d);
     this.scope = 0; this.rescope = 0;
-    this.G.audio.reload(d.reload);
+    if (d.shells) this.G.audio.click(0.2); else this.G.audio.reload(d.reload);
   }
 
   shoot(d, ws) {
@@ -318,20 +325,24 @@ export class Player extends Character {
     this.fireCd = 60 / d.rpm;
     const spread = this.spreadNow();
     const [ox, oy] = this.recoilOffset();
-    const dir = shotDir(this.yaw, this.pitch, ox, oy, spread, tmpV);
     const eye = this.eyePos(tmpV2);
     // dünyadaki namlu konumu (iz mermisi için)
     const f = this.forward(tmpV3);
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const muzzle = eye.clone().addScaledVector(f, 0.6).addScaledVector(right, 0.12).add(new THREE.Vector3(0, -0.1, 0));
-    fireBullet(G, this, eye, dir, d, Math.random() < 0.6 ? muzzle : null);
+    // pompalıda her saçma ayrı bir mermi (sadece ilki ses/ışık çıkarır)
+    const n = d.pellets || 1;
+    for (let i = 0; i < n; i++) {
+      const dir = shotDir(this.yaw, this.pitch, ox, oy, spread, tmpV);
+      fireBullet(G, this, eye, dir, d, Math.random() < (i === 0 ? 0.6 : 0.4) ? muzzle : null, i > 0);
+    }
     this.recoil += 1;
     this.lastShot = G.time;
     this.kick = 1;
     if (d.sound !== 'silenced') {
       this.vmFlash.visible = true; this.vmFlashT = 0.04;
       this.vmFlash.material.rotation = Math.random() * 6;
-      const s = d.slot === 'primary' ? 0.22 : 0.15;
+      const s = d.pellets ? 0.3 : d.slot === 'primary' ? 0.22 : 0.15;
       this.vmFlash.scale.set(s, s, s);
       G.effects.muzzle(muzzle, d.id === 'awp');
     }
@@ -355,7 +366,7 @@ export class Player extends Character {
     G.grenades.throw(this, type, origin, vel);
     G.audio.knife(false);
     if (this.inv[type] <= 0) {
-      const next = ['he', 'flash', 'smoke'].find(t => this.inv[t] > 0);
+      const next = GRENADES.find(t => this.inv[t] > 0);
       if (next) { this.grenadeType = next; this.deployT = 0; this.refreshViewmodel(); }
       else this.switchTo(this.availableSlots().includes(this.lastSlot) && this.lastSlot !== 'grenade' ? this.lastSlot : this.bestSlot(), true);
     } else this.deployT = 0;
@@ -373,16 +384,19 @@ export class Player extends Character {
     this.land = Math.max(0, this.land - dt * 4);
     this.swingT = Math.max(0, this.swingT - dt);
     if (this.vmFlashT > 0) { this.vmFlashT -= dt; if (this.vmFlashT <= 0) this.vmFlash.visible = false; }
-    let x = base[0] + Math.sin(this.bob) * 0.009 * bobK + this.swayX;
-    let y = base[1] - Math.abs(Math.cos(this.bob)) * 0.01 * bobK + this.swayY - this.land * 0.03;
-    let z = base[2] + this.kick * (kind === 'pistol' ? 0.03 : 0.04);
+    const vo = (vm.userData.weapon && vm.userData.weapon.userData.vmOffset) || ZERO3;
+    let x = base[0] + vo[0] + Math.sin(this.bob) * 0.009 * bobK + this.swayX;
+    let y = base[1] + vo[1] - Math.abs(Math.cos(this.bob)) * 0.01 * bobK + this.swayY - this.land * 0.03;
+    let z = base[2] + vo[2] + this.kick * (kind === 'pistol' ? 0.03 : 0.04);
     const vr = VM_ROT[kind];
     let rx = vr[0] + this.kick * (kind === 'pistol' || kind === 'awp' ? 0.12 : 0.04), ry = vr[1], rz = vr[2];
     if (this.reloadT > 0) {
       const t = 1 - this.reloadT / (this.reloadTotal || 1);
-      const dip = Math.sin(Math.min(1, t) * Math.PI);
+      // pompalı: silah yan yatık kalır, her fişekte hafifçe sarsılır
+      const dip = this.shellReload ? 0.7 + 0.3 * Math.sin(Math.min(1, t) * Math.PI) : Math.sin(Math.min(1, t) * Math.PI);
       y -= dip * 0.09; rx -= dip * 0.35; rz += dip * 0.45;
     }
+    if (this.wickFlame && this.wickFlame.visible) this.G.effects.flickerWick(this.wickFlame, dt);
     const dk = Math.min(1, this.deployT / 0.35);
     y -= (1 - dk) * 0.22; rx -= (1 - dk) * 0.7;
     if (this.swingT > 0) {
@@ -400,7 +414,8 @@ export class Player extends Character {
     if (this.viewArms) {
       this.viewArms.visible = vm.visible;
       if (vm.visible) {
-        const reloadDip = this.reloadT > 0 ? Math.sin(Math.min(1, 1 - this.reloadT / (this.reloadTotal || 1)) * Math.PI) : 0;
+        const rt = Math.min(1, 1 - this.reloadT / (this.reloadTotal || 1));
+        const reloadDip = this.reloadT > 0 ? (this.shellReload ? 0.7 + 0.3 * Math.sin(rt * Math.PI) : Math.sin(rt * Math.PI)) : 0;
         const lo = reloadDip > 0 ? tmpV3.set(0, -0.09 * reloadDip, 0.06 * reloadDip) : null;
         this.viewArms.userData.arms.solve(vm, gripKind(this.vmId), vm.userData.hands, { leftOffset: lo });
       }
